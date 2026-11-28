@@ -84,3 +84,7 @@ The owner moved the current AppImage to `/home/deck/Documents/neostation/` and t
 ## 2026-11-28 local bezel installation
 
 Copied all 47 images from Downloads into system folders, registered 34 across 22 systems, and validated the rendered openings at 1280 × 800 and 1920 × 1080. Added the DS sidecar reader and RetroArch geometry for the additional platforms in `18aebc8`. Existing profile choices and core options were preserved. See [handheld bezels](docs/HANDHELD_BEZELS.md) for selection and layout requirements and [build history](BUILD_HISTORY.md) for the AppImage.
+
+## 2026-11-28 Game Boy Hacks and shared bezels
+
+The shared home list puts Game Boy Hacks immediately after Game Boy whenever both cards are visible. The rest of the list follows the existing sort. Hacks systems discover their own bezel files first and then their parent’s local files, with one entry per matching ID. The picker and RetroArch session use the same discovery path. Source `66fcf87`. Static analysis and 43 focused home, bezel, and launch tests passed.

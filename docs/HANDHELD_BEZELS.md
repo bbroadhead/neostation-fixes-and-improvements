@@ -56,3 +56,7 @@ The 47 supplied PNGs were copied byte for byte from `~/Downloads/Bezels/` to the
 Choose the system under **Settings → Visual Profiles → Console Border** and select the new bezel by its filename. The PNGs were checked at 1280 × 800 and 1920 × 1080. RetroArch launch support includes Neo Geo CD, PS2, Virtual Boy, WASM-4, and the GameCube and Wii RetroArch core. Standalone Dolphin and standalone PCSX2 have no NeoStation overlay integration. A compatible installed RetroArch core is required for those systems.
 
 The two DS night variants use sibling INI files with measured boundaries for the two openings. They passed at both resolutions with melonDS DS set to one fixed Top/Bottom or Bottom/Top layout and a 12-pixel gap. The live layout cycling preference was preserved. The other DS and split 3DS art needs a supported screen arrangement or the original shader pipeline. The remaining opaque or edge-only layers and the unassigned game-specific PNG are preserved with the originals.
+
+## ROM hacks
+
+The Console Border picker for a hacks system includes its parent system's bundled and locally imported bezels, including installed DS sidecars. A hacks-only import stays scoped to the hacks system. Selecting a border on either system keeps the other system's profile independent.

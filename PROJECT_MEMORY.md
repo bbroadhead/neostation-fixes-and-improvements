@@ -12,7 +12,7 @@ November 25 follow-up. Official stable beta `v0.16.1+2134` was already in the fo
 
 November 27 continuation. Build 2152 is installed in the owner's Documents directory. Build 2151 is archived and its former path is a compatibility link used by the Steam shortcut. The development branch also contains the Atari Lynx hash fix in `19d0680`. See [development progress](DEVELOPMENT_PROGRESS.md) for the directory policy, implementation, provider decision, tests, and current candidate.
 
-November 28 local bezels. Build 2153 is installed, and the prior 2152 binary is archived. See [local bezel setup](docs/HANDHELD_BEZELS.md) for the installed catalog and supported RetroArch layouts.
+November 28 local bezels. Build 2154 is installed with shared hacks bezels and Game Boy Hacks next to Game Boy. Builds 2152 and 2153 are archived. See [local bezel setup](docs/HANDHELD_BEZELS.md) for the installed catalog and supported RetroArch layouts.
 
 ## Decisions and requirements
 

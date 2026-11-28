@@ -38,4 +38,8 @@ Heronite is GPL-3.0. The current web search uses Rust/GPUI, ureq, and JSON and H
 
 ## 2026-11-28 local artwork update
 
-Build 2153 is now the installed preview. The former 2152 binary is archived. System folders hold the 47 original PNGs and NeoStation has 34 registered, validated choices across 22 systems. The 13 other PNGs need a different screen mapping, a shader preset, a clear opening or a game assignment. The [bezel setup notes](docs/HANDHELD_BEZELS.md) and [build history](BUILD_HISTORY.md) record the completed installation and supported launch paths.
+Build 2153 introduced the local artwork. The former 2152 binary is archived. System folders hold the 47 original PNGs and NeoStation has 34 registered, validated choices across 22 systems. The 13 other PNGs need a different screen mapping, a shader preset, a clear opening or a game assignment. The [bezel setup notes](docs/HANDHELD_BEZELS.md) and [build history](BUILD_HISTORY.md) record the completed installation and supported launch paths.
+
+## 2026-11-28 Game Boy Hacks and shared bezels
+
+Build 2154 places Game Boy Hacks immediately after Game Boy in the shared home list. Each hacks category can select its parent system’s local bezels in addition to its own. Existing choices and sort settings stay scoped as before. See [build history](BUILD_HISTORY.md) and [bezel setup](docs/HANDHELD_BEZELS.md).

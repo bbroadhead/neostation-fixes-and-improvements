@@ -118,3 +118,7 @@ Package extraction verified the runner, native libraries, handheld bezels, and s
 `/home/deck/Documents/neostation/neostation-linux-x86_64-0.16.1+2153-steamos-local-bezels.AppImage` contains renderer changes from `18aebc83f10fdd79f8a174987f25757a4aade2a2` on `feature/steamos-stable-2145-refinements`, built with Flutter 3.47.9 and `LIBRETRO_ARTWORK=true`. SHA-256 `e151ed3db25891e3123c91590ec02d0749735fb6e545532db3cf471f33b9631f`. Extraction verified the runner, native libraries, and bundled overlay and shader assets. Desktop FUSE startup reached the home screen and the isolated database passed its integrity check with 1,413 ROMs retained. Static analysis and 21 focused bezel/launch tests passed. The supplied PNGs remained in local RetroArch storage.
 
 Build 2152 is archived under `/home/deck/Documents/neostation/neostation-archive/` with its original SHA-256. Desktop startup through the exact existing Steam shortcut path also passed.
+
+## Build 2154 hacks bezels
+
+`/home/deck/Documents/neostation/neostation-linux-x86_64-0.16.1+2154-steamos-hacks-bezels.AppImage` uses `66fcf87acf47a50cd5d3d1bbf7329017fc8c1eb1`, built with Flutter 3.47.9 and `LIBRETRO_ARTWORK=true`. SHA-256 `4116b2268bd89e135b4498ee393e8f2fdec882b2fbc2d2382889107f949ddfdc`. Static analysis and 43 focused tests passed. The staged AppImage reached the Desktop Mode home screen, with 1,413 ROMs retained and SQLite integrity verified in an isolated library. Build 2153 is archived. Desktop startup through the exact existing Steam shortcut path also passed.
