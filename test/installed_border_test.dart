@@ -117,6 +117,49 @@ void main() {
   );
 
   test(
+    'a DS sidecar enables split artwork only for a compatible gap',
+    () async {
+      final root = await Directory.systemTemp.createTemp('border-ds-sidecar-');
+      addTearDown(() => root.delete(recursive: true));
+      final folder = await Directory(
+        path.join(root.path, 'neostation-borders', 'ds'),
+      ).create(recursive: true);
+      final stem = 'Split Shell--${List.filled(64, 'a').join()}';
+      final recorder = ui.PictureRecorder();
+      final canvas = ui.Canvas(recorder)
+        ..drawColor(const ui.Color(0xFFFFFFFF), ui.BlendMode.src);
+      final clear = ui.Paint()..blendMode = ui.BlendMode.clear;
+      canvas.drawRect(const ui.Rect.fromLTWH(236, 60, 168, 126), clear);
+      canvas.drawRect(const ui.Rect.fromLTWH(236, 197, 168, 126), clear);
+      final picture = recorder.endRecording();
+      final image = await picture.toImage(640, 400);
+      final data = (await image.toByteData(format: ui.ImageByteFormat.png))!;
+      await File(path.join(folder.path, '$stem.png')).writeAsBytes(
+        data.buffer.asUint8List(data.offsetInBytes, data.lengthInBytes),
+      );
+      image.dispose();
+      picture.dispose();
+
+      Future<InstalledBorder> custom() async => (await InstalledBorder.discover(
+        root.path,
+        'ds',
+      )).singleWhere((border) => border.id == 'custom/$stem');
+      expect((await custom()).supportsAspect(8 / 3), isTrue);
+      await File(path.join(folder.path, '$stem.ini')).writeAsString(
+        'Bezel Screen Top Left X Coordinate = 236\n'
+        'Bezel Screen Top Left Y Coordinate = 60\n'
+        'Bezel Screen Bottom Right X Coordinate = 404\n'
+        'Bezel Screen Bottom Right Y Coordinate = 323\n',
+      );
+      final stacked = await custom();
+      expect(stacked.stackedDs, isTrue);
+      expect(await stacked.render(8 / 3), isNull);
+      expect(await stacked.render(2 / 3), isNull);
+      expect(await stacked.render(256 / (384 + 24)), isNotNull);
+    },
+  );
+
+  test(
     'rejects a renamed text file without adding it to the catalog',
     () async {
       final root = await Directory.systemTemp.createTemp(

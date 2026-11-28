@@ -37,6 +37,7 @@ class InstalledBorder {
   final double? layoutAspect;
 
   bool supportsAspect(double aspect) =>
+      (!stackedDs || (aspect >= 256 / 510 && aspect < 2 / 3)) &&
       (portrait == null || portrait == (aspect < 1)) &&
       (layoutAspect == null || (layoutAspect! - aspect).abs() < 0.001);
   static const _maxImageBytes = 16 * 1024 * 1024;
@@ -108,16 +109,22 @@ class InstalledBorder {
     }
   }
 
-  static InstalledBorder _custom(File file, String system) {
+  static InstalledBorder _custom(
+    File file,
+    String system, {
+    PixelRect? stackedOpening,
+  }) {
     final key = path.basenameWithoutExtension(file.path);
     return InstalledBorder._(
       'custom/$key',
       file,
       'custom',
       key.substring(0, key.lastIndexOf('--')),
+      configuredOpening: stackedOpening,
+      stackedDs: stackedOpening != null,
       layoutAspect: switch (_baseSystem(system)) {
         '3ds' => 5 / 6,
-        'ds' => 8 / 3,
+        'ds' when stackedOpening == null => 8 / 3,
         _ => null,
       },
     );
@@ -138,6 +145,7 @@ class InstalledBorder {
     'chf',
     'dc',
     'fc',
+    'gc',
     'fds',
     'genesis',
     'intv',
@@ -148,16 +156,19 @@ class InstalledBorder {
     'megadrive',
     'n64',
     'neogeo',
+    'ngcd',
     'nes',
     'pccd',
     'pce',
     'pcfx',
     'ps1',
+    'ps2',
     'sat',
     'scd',
     'sg1k',
     'sms',
     'snes',
+    'wii',
   };
 
   static String _baseSystem(String system) => system.endsWith('-hacks')
@@ -173,6 +184,8 @@ class InstalledBorder {
         'duck' => (aspect: 10 / 9, nativeHeight: 144),
         'mini' => (aspect: 3 / 2, nativeHeight: 64),
         'wsv' => (aspect: 1, nativeHeight: 160),
+        'wasm4' => (aspect: 1, nativeHeight: 160),
+        'vb' => (aspect: 384 / 224, nativeHeight: 224),
         'lynx' => (aspect: 160 / 102, nativeHeight: 102),
         'psp' => (aspect: 16 / 9, nativeHeight: 272),
         'ws' || 'wsc' => (aspect: 14 / 9, nativeHeight: 144),
@@ -261,7 +274,10 @@ class InstalledBorder {
             RegExp(r'^.{1,80}--[0-9a-f]{64}\.png$')
                 .hasMatch(path.basename(file.path)) &&
             await file.length() <= _maxImageBytes) {
-          borders.add(_custom(file, system));
+          final stackedOpening = _baseSystem(system) == 'ds'
+              ? await _customStackedOpening(file)
+              : null;
+          borders.add(_custom(file, system, stackedOpening: stackedOpening));
         }
       }
     }
@@ -269,6 +285,22 @@ class InstalledBorder {
       final byName = a.name.toLowerCase().compareTo(b.name.toLowerCase());
       return byName != 0 ? byName : a.id.compareTo(b.id);
     });
+  }
+
+  static Future<PixelRect?> _customStackedOpening(File image) async {
+    final sidecar = File(path.setExtension(image.path, '.ini'));
+    try {
+      if (await FileSystemEntity.type(sidecar.path, followLinks: false) !=
+              FileSystemEntityType.file ||
+          await sidecar.length() > 16384) {
+        return null;
+      }
+      return _rocketLauncherOpening(await sidecar.readAsString());
+    } on FileSystemException {
+      return null;
+    } on FormatException {
+      return null;
+    }
   }
 
   static List<InstalledBorder> _bundledBorders(String system) {
