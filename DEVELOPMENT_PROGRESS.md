@@ -35,3 +35,7 @@ Heronite is GPL-3.0. The current web search uses Rust/GPUI, ureq, and JSON and H
 - The physical Steam Deck controller, Gaming Mode, external display, live RetroAchievements and full compatibility matching/export walkthrough remain to be exercised.
 - Verify newly recognized hacks folders on both internal and removable storage and launch a ROM with inherited visual and core settings. Check old records before implementing reassignment.
 - Revisit the previously open in-game achievement overlay, production multi-disc walkthrough and live provider reliability work in the [roadmap](ROADMAP.md).
+
+## 2026-11-28 local artwork update
+
+Build 2153 is now the installed preview. The former 2152 binary is archived. System folders hold the 47 original PNGs and NeoStation has 34 registered, validated choices across 22 systems. The 13 other PNGs need a different screen mapping, a shader preset, a clear opening or a game assignment. The [bezel setup notes](docs/HANDHELD_BEZELS.md) and [build history](BUILD_HISTORY.md) record the completed installation and supported launch paths.

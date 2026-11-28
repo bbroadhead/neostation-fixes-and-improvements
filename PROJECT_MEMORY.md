@@ -12,6 +12,8 @@ November 25 follow-up. Official stable beta `v0.16.1+2134` was already in the fo
 
 November 27 continuation. Build 2152 is installed in the owner's Documents directory. Build 2151 is archived and its former path is a compatibility link used by the Steam shortcut. The development branch also contains the Atari Lynx hash fix in `19d0680`. See [development progress](DEVELOPMENT_PROGRESS.md) for the directory policy, implementation, provider decision, tests, and current candidate.
 
+November 28 local bezels. Build 2153 is installed, and the prior 2152 binary is archived. See [local bezel setup](docs/HANDHELD_BEZELS.md) for the installed catalog and supported RetroArch layouts.
+
 ## Decisions and requirements
 
 - **Visuals.** Sharp & Clean is the preferred preset, with Enhanced, Authentic and Custom also available. Favor sharp scaling, correct proportions and full gameplay visibility. Use integer scaling when sensible and sharp fractional scaling otherwise. Prefer lightweight shaders and optional LCD/CRT effects. Treat 3D internal resolution separately from the viewport, especially for PSP. Fit gameplay inside the border opening even if that means shrinking it. Decorative edges may be cropped. Support portrait, vertical arcade and dual-screen arrangements with a safe fallback. Preserve controller behavior, latency, frame pacing, Hardcore, native configs and automatic launch behavior. Resolve game, core and system preferences with persisted overrides and restoration of inherited settings.

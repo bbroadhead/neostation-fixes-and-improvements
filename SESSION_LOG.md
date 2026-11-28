@@ -80,3 +80,7 @@ NeoStation now uses that binary comparison, chooses the sole recognized Lynx ROM
 ## 2026-11-27 continuation
 
 The owner moved the current AppImage to `/home/deck/Documents/neostation/` and the rollback builds to `neostation-archive/` below it. Reconstructed continuation from branch `feature/steamos-stable-2145-refinements`, existing local notes, package logs, and build 2151. See [development progress](DEVELOPMENT_PROGRESS.md) for artwork, navigation, hacks detection, and the Heronite provider investigation.
+
+## 2026-11-28 local bezel installation
+
+Copied all 47 images from Downloads into system folders, registered 34 across 22 systems, and validated the rendered openings at 1280 × 800 and 1920 × 1080. Added the DS sidecar reader and RetroArch geometry for the additional platforms in `18aebc8`. Existing profile choices and core options were preserved. See [handheld bezels](docs/HANDHELD_BEZELS.md) for selection and layout requirements and [build history](BUILD_HISTORY.md) for the AppImage.
