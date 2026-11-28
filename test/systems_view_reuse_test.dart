@@ -18,6 +18,10 @@ import 'package:neostation/screens/systems_screen/my_systems_section/system_card
 import 'package:neostation/services/gamepad/gamepad_navigation_manager.dart';
 import 'package:neostation/services/sfx_service.dart';
 import 'package:neostation/widgets/header_sort_dropdown.dart';
+import 'package:neostation/models/system_model.dart';
+import 'package:neostation/providers/file_provider.dart';
+import 'package:neostation/providers/sqlite_database_provider.dart';
+import 'package:neostation/screens/systems_screen/my_systems_section/system_list_builder.dart';
 import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -136,6 +140,54 @@ void main() {
     advanceGamepadClock(const Duration(milliseconds: 200));
     await tester.pump();
   }
+
+  testWidgets('Game Boy Hacks follows Game Boy in the shared home list', (
+    tester,
+  ) async {
+    late BuildContext context;
+    await tester.pumpWidget(
+      host(
+        Builder(
+          builder: (ctx) {
+            context = ctx;
+            return const SizedBox.shrink();
+          },
+        ),
+      ),
+    );
+    final database = SqliteDatabaseProvider();
+    final files = FileProvider();
+    addTearDown(database.dispose);
+    addTearDown(files.dispose);
+
+    List<String?> folders(List<String> order, {Set<String> hidden = const {}}) {
+      final config = _HomeOrderConfig(order, hidden);
+      addTearDown(config.dispose);
+      return buildSystemsList(
+        context: context,
+        configProvider: config,
+        dbProvider: database,
+        fileProvider: files,
+      ).map((system) => system.folderName).toList();
+    }
+
+    expect(folders(['gb-hacks', 'gba', 'gb', 'nes']), [
+      'gba',
+      'gb',
+      'gb-hacks',
+      'nes',
+    ]);
+    expect(folders(['gb', 'gba', 'gb-hacks', 'nes']), [
+      'gb',
+      'gb-hacks',
+      'gba',
+      'nes',
+    ]);
+    expect(folders(['gb-hacks', 'gba', 'gb'], hidden: {'gb'}), [
+      'gb-hacks',
+      'gba',
+    ]);
+  });
 
   group('SystemCardGridView navigation layers', () {
     testWidgets('the chip strip is always drawn', (tester) async {
@@ -820,4 +872,26 @@ class _StubCollections extends CollectionsProvider {
 class _CarouselConfig extends SqliteConfigProvider {
   @override
   ConfigModel get config => super.config.copyWith(systemViewMode: 'carousel');
+}
+
+class _HomeOrderConfig extends SqliteConfigProvider {
+  _HomeOrderConfig(List<String> order, this.hiddenSystemFolders)
+    : detectedSystems = [
+        for (final folder in order)
+          SystemModel(
+            folderName: folder,
+            realName: folder,
+            iconImage: '',
+            color: '',
+          ),
+      ];
+
+  @override
+  final List<SystemModel> detectedSystems;
+
+  @override
+  final Set<String> hiddenSystemFolders;
+
+  @override
+  bool get raCompatibilityHome => false;
 }

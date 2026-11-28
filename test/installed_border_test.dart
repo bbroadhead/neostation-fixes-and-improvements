@@ -112,6 +112,31 @@ void main() {
       final catalog = await InstalledBorder.discover(config, 'gb');
       expect(catalog.single.id, first.id);
       expect(await catalog.single.image!.exists(), isTrue);
+      final shared = (await InstalledBorder.discover(
+        config,
+        'gb-hacks',
+      )).single;
+      expect(shared.id, first.id);
+      expect(shared.image!.path, first.image!.path);
+      expect(await shared.render(10 / 9), isNotNull);
+
+      final own = await Directory(
+        path.join(config, 'neostation-borders', 'gb-hacks'),
+      ).create(recursive: true);
+      final duplicatePath = path.join(
+        own.path,
+        path.basename(first.image!.path),
+      );
+      await first.image!.copy(duplicatePath);
+      final resolved = (await InstalledBorder.discover(
+        config,
+        'gb-hacks',
+      )).single;
+      expect(resolved.image!.path, duplicatePath);
+      expect(
+        InstalledBorder.geometry('gen-hacks'),
+        InstalledBorder.geometry('genesis'),
+      );
       expect(await InstalledBorder.discover(config, 'gba'), isEmpty);
     },
   );

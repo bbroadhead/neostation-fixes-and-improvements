@@ -90,7 +90,19 @@ List<SystemInfo> buildSystemsList({
           return info.copyWith(numOfRoms: collectionGames);
         }
         return info;
-      });
+      })
+      .toList();
+
+  final gameBoy = detectedSystems.indexWhere(
+    (system) => system.folderName == 'gb',
+  );
+  final gameBoyHacks = detectedSystems.indexWhere(
+    (system) => system.folderName == 'gb-hacks',
+  );
+  if (gameBoy >= 0 && gameBoyHacks >= 0 && gameBoyHacks != gameBoy + 1) {
+    final card = detectedSystems.removeAt(gameBoyHacks);
+    detectedSystems.insert(gameBoy + (gameBoyHacks > gameBoy ? 1 : 0), card);
+  }
 
   return [
     ...recentGames,

@@ -8,6 +8,7 @@ import 'package:flutter/painting.dart'
     show AssetImage, FileImage, ImageProvider;
 import 'package:path/path.dart' as path;
 
+import '../../models/system_family.dart';
 import 'gameplay_viewport.dart';
 
 const deckDisplay = (width: 1280, height: 800);
@@ -122,7 +123,7 @@ class InstalledBorder {
       key.substring(0, key.lastIndexOf('--')),
       configuredOpening: stackedOpening,
       stackedDs: stackedOpening != null,
-      layoutAspect: switch (_baseSystem(system)) {
+      layoutAspect: switch (parentSystemId(system)) {
         '3ds' => 5 / 6,
         'ds' when stackedOpening == null => 8 / 3,
         _ => null,
@@ -171,12 +172,8 @@ class InstalledBorder {
     'wii',
   };
 
-  static String _baseSystem(String system) => system.endsWith('-hacks')
-      ? system.substring(0, system.length - '-hacks'.length)
-      : system;
-
   static ({double aspect, int? nativeHeight})? geometry(String system) =>
-      switch (_baseSystem(system)) {
+      switch (parentSystemId(system)) {
         'gb' || 'gbc' => (aspect: 10 / 9, nativeHeight: 144),
         'gba' => (aspect: 3 / 2, nativeHeight: 160),
         'gamegear' || 'gg' => (aspect: 4 / 3, nativeHeight: 144),
@@ -199,7 +196,7 @@ class InstalledBorder {
       };
 
   static bool _matchesSystem(String pack, String name, String system) {
-    final slug = _baseSystem(system);
+    final slug = parentSystemId(system);
     if (pack != 'pegasus') {
       final prefix = name.toLowerCase().split('-').first;
       return switch (prefix) {
@@ -243,7 +240,7 @@ class InstalledBorder {
     String system,
   ) async {
     if (geometry(system) == null) return [];
-    final borders = _bundledBorders(_baseSystem(system));
+    final borders = _bundledBorders(parentSystemId(system));
     const packs = {
       'borders': 'RetroArch',
       'ctr/borders': 'RetroArch CTR',
@@ -266,19 +263,23 @@ class InstalledBorder {
         if (border != null) borders.add(border);
       }
     }
-    borders.addAll(await _handheldPack(configRoot, _baseSystem(system)));
-    final custom = _customDirectory(configRoot, system);
-    if (await custom.exists()) {
+    borders.addAll(await _handheldPack(configRoot, parentSystemId(system)));
+    final customIds = <String>{};
+    for (final folder in {system, parentSystemId(system)}) {
+      final custom = _customDirectory(configRoot, folder);
+      if (!await custom.exists()) continue;
       await for (final file in custom.list(followLinks: false)) {
-        if (file is File &&
-            RegExp(r'^.{1,80}--[0-9a-f]{64}\.png$')
-                .hasMatch(path.basename(file.path)) &&
-            await file.length() <= _maxImageBytes) {
-          final stackedOpening = _baseSystem(system) == 'ds'
-              ? await _customStackedOpening(file)
-              : null;
-          borders.add(_custom(file, system, stackedOpening: stackedOpening));
+        if (file is! File ||
+            !RegExp(r'^.{1,80}--[0-9a-f]{64}\.png$')
+                .hasMatch(path.basename(file.path)) ||
+            await file.length() > _maxImageBytes) {
+          continue;
         }
+        final stackedOpening = parentSystemId(system) == 'ds'
+            ? await _customStackedOpening(file)
+            : null;
+        final border = _custom(file, system, stackedOpening: stackedOpening);
+        if (customIds.add(border.id)) borders.add(border);
       }
     }
     return borders..sort((a, b) {
