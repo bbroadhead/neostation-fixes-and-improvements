@@ -60,3 +60,23 @@ The two DS night variants use sibling INI files with measured boundaries for the
 ## ROM hacks
 
 The Console Border picker for a hacks system includes its parent system's bundled and locally imported bezels, including installed DS sidecars. A hacks-only import stays scoped to the hacks system. Selecting a border on either system keeps the other system's profile independent.
+
+## DeSmuME local variants in 2156
+
+All nine DS PNGs supplied under `~/Downloads/Bezels/` have an additional
+local variant. Originals and the original 12-pixel-gap options stay in
+place. The picker shows the options that fit the active core layout.
+
+- **Top/Bottom or Bottom/Top with a zero screen gap.** The two Night
+  variants and the two Vertical variants have adjacent screen openings.
+- **Left/Right or Right/Left.** NDS, NDS Hybrid, and NDS Night Hybrid fit
+  the two adjacent horizontal screens.
+- **Top Only or Bottom Only.** The two Hybrid Hybrid variants use their
+  main screen opening. Their smaller opening is filled in for this layout.
+  DeSmuME's unequal dual-screen hybrid mode is separate.
+
+The variants were derived locally by opening the existing opaque panels
+and adapting the separator between panels to the corresponding framebuffer.
+They live in `neostation-borders/ds` under the Flatpak RetroArch
+configuration and are shared with DS Hacks. DS layout sidecars are local
+metadata. The AppImage and source tree contain no personal artwork.

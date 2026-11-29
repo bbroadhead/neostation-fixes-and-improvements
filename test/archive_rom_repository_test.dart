@@ -80,6 +80,47 @@ void main() {
   );
 
   test(
+    'prefers Documents ROM aliases and leaves alternate roots available',
+    () async {
+      final root = await Directory.systemTemp.createTemp();
+      addTearDown(() => root.delete(recursive: true));
+      final documents = await Directory(p.join(root.path, 'Documents', 'Roms'))
+          .create(recursive: true);
+      final sd = await Directory(p.join(root.path, 'SD')).create();
+      final local = await Directory(p.join(documents.path, 'nds')).create();
+      final alternate = await Directory(p.join(sd.path, 'ds')).create();
+      final system = SystemModel(
+        folderName: 'ds',
+        realName: 'Nintendo DS',
+        iconImage: '',
+        color: '#000000',
+        folders: ['nds'],
+      );
+      expect(
+        await ArchiveRomRepository.preferredDestinations(system, [
+          sd.path,
+        ], documents.path),
+        [local.path, alternate.path],
+      );
+    },
+  );
+
+  test(
+    'artwork normalizes dump tags and retains release-specific qualifiers',
+    () {
+      expect(
+        ArchiveRomRepository.artworkTitle('Gex (USA, Europe) (Rev 1)'),
+        'gex',
+      );
+      expect(
+        ArchiveRomRepository.artworkTitle('Grandia (Japan) [T-En]'),
+        'grandiaten',
+      );
+      expect(ArchiveRomRepository.artworkTitle('Gex (Hack)'), 'gexhack');
+    },
+  );
+
+  test(
     'playlist paths preserve order and reject traversal and external URIs',
     () {
       expect(

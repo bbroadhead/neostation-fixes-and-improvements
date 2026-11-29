@@ -632,6 +632,24 @@ class RetroAchievementsRepository {
     return rows.map((r) => RaGameListEntry.fromRow(Map.from(r))).toList();
   }
 
+  static Future<List<({int id, String title, String? icon})>>
+  downloaderArtworkCatalogue(String consoleId) async {
+    final db = await SqliteService.getDatabase();
+    final rows = await db.rawQuery(
+      'SELECT game_id, title, MAX(image_icon) AS image_icon '
+      'FROM app_ra_game_list WHERE console_id = ? GROUP BY game_id, title',
+      [consoleId],
+    );
+    return [
+      for (final row in rows)
+        (
+          id: row['game_id'] as int,
+          title: row['title'] as String,
+          icon: row['image_icon'] as String?,
+        ),
+    ];
+  }
+
   /// Returns the snapshot entry for [gameId], or null when the bundled
   /// database has no row for it.
   static Future<RaGameListEntry?> getRaGameById(int gameId) async {

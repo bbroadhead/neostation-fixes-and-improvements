@@ -210,6 +210,52 @@ class ArchiveRomRepository {
     return matches.toList()..sort();
   }
 
+  /// Keep the user's Documents library first, with existing configured roots
+  /// available as alternatives. An existing alias (for example nds) wins.
+  static Future<List<String>> preferredDestinations(
+    SystemModel system,
+    List<String> configuredRoots,
+    String documentsRoot,
+  ) async {
+    final local = await destinations(system, [documentsRoot]);
+    if (local.isEmpty && await Directory(documentsRoot).exists()) {
+      final folder =
+          system.folders
+              .where(
+                (folder) =>
+                    folder.isNotEmpty &&
+                    folder == p.basename(folder) &&
+                    folder != '.' &&
+                    folder != '..',
+              )
+              .firstOrNull ??
+          system.folderName;
+      if (folder == p.basename(folder) && folder != '.' && folder != '..') {
+        local.add(p.join(documentsRoot, folder));
+      }
+    }
+    return {...local, ...await destinations(system, configuredRoots)}.toList();
+  }
+
+  /// Drop common dump suffixes while retaining edition and hack identifiers.
+  static String artworkTitle(String value) {
+    final dumpToken = RegExp(
+      r'^(?:usa|europe|japan|world|australia|canada|korea|germany|france|spain|italy|en|fr|de|es|it|ja|rev \d+|v\d+(?:\.\d+)*|disc \d+)$',
+    );
+    return value
+        .toLowerCase()
+        .replaceAllMapped(
+          RegExp(r'\s*[\[(]([^\])]+)[\])]'),
+          (match) =>
+              match[1]!
+                  .split(',')
+                  .every((token) => dumpToken.hasMatch(token.trim()))
+              ? ''
+              : match[0]!,
+        )
+        .replaceAll(RegExp(r'[^\p{L}\p{N}]', unicode: true), '');
+  }
+
   static Future<String> fetchMetadata(String item) async {
     final client = HttpClient()
       ..connectionTimeout = const Duration(seconds: 15);

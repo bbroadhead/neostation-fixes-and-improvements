@@ -92,3 +92,13 @@ The shared home list puts Game Boy Hacks immediately after Game Boy whenever bot
 ## 2026-11-28 launch, archive browser and Satellaview
 
 Reviewed the installed 2154 AppImage, prior sessions and cached systems before changes. Preserved the newer local definitions. Fixed raw nullable emulator lookups and resolved child launch data from parent definitions. Added the Linux ROM Downloader, moved the compatibility review to Settings → General and added DeSmuME geometry for DS and DS Hacks. Created and verified the Dolphin saves shortcut. Installed the locally compiled bsnes-jg core and reused the supplied BIOS already in its active system directory. Verified isolated Desktop Mode launch and import components. Promoted 2155 after packaged runtime checks. Source `cbf424e`. See [build history](BUILD_HISTORY.md) and [detailed report](docs/STEAMOS_2155.md) for remaining limits.
+
+## 2026-11-28 downloader grid and local DeSmuME layouts
+
+Replaced the cycling system selector with an anchored controller-navigable
+menu and the file list with a responsive cover grid. Paired highlights
+with explicit foreground colors. Matched unambiguous RetroAchievements
+catalogue entries for artwork and kept hash verification separate. Defaulted
+downloads to the system folder under Documents/Roms while retaining the
+configured alternate destinations. Registered nine local DS artwork
+variants with unchanged native core settings. See [local bezel layouts](docs/HANDHELD_BEZELS.md).

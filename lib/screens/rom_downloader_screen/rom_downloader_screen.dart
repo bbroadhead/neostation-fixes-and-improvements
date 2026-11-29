@@ -18,6 +18,8 @@ import '../../repositories/config_repository.dart';
 import '../../repositories/game_repository.dart';
 import '../../repositories/retro_achievements_repository.dart';
 import '../../services/archive_rom_repository.dart';
+import '../../services/config_service.dart';
+import '../../services/retro_achievements_service.dart';
 import '../../services/gamepad/gamepad_navigation_manager.dart';
 import '../../services/screenscraper_service.dart';
 import '../../utils/gamepad_nav.dart';
@@ -73,7 +75,16 @@ class _RomDownloaderScreenState extends State<RomDownloaderScreen> {
   final _transferTime = Stopwatch();
   bool _paused = false;
   bool _authorized = false;
+  final _systemControl = GlobalKey();
+  static const _toolbarHeight = 58.0;
+  static const _cardHeight = 250.0;
+  int _columns = 4;
+  int get _toolbarColumns => _manage ? 1 : 3;
+  final _covers = <int, Future<Uri?>>{};
+  Map<String, ({int id, String? icon})> _artwork = {};
+  String _raKey = '';
   List<Widget> _rows = [];
+  final _cards = <ArchiveRomFile>[];
   List<VoidCallback?> _actions = [];
 
   String _label(String key) => key.getString(context);
@@ -83,17 +94,29 @@ class _RomDownloaderScreenState extends State<RomDownloaderScreen> {
   void initState() {
     super.initState();
     _navigation = GamepadNavigation(
-      onNavigateUp: () => _move(-1),
-      onNavigateDown: () => _move(1),
+      onNavigateUp: () => _moveVertical(-1),
+      onNavigateDown: () => _moveVertical(1),
+      onNavigateLeft: () => _move(-1),
+      onNavigateRight: () => _move(1),
+      onFavorite: () {
+        final index = _focus - _rows.length;
+        if (index >= 0 && index < _cards.length) _toggleWishlist(_cards[index]);
+      },
       onLeftTrigger: () => _move(-7),
       onRightTrigger: () => _move(7),
       onSelectItem: () {
-        if (_actions.isNotEmpty) _actions[_focus]?.call();
+        if (_focus < _actions.length) {
+          _actions[_focus]?.call();
+        } else if (_focus - _rows.length < _cards.length) {
+          _toggleSelection(_cards[_focus - _rows.length]);
+        }
       },
       isTextFieldFocused: () => _searchFocus.hasFocus || _urlFocus.hasFocus,
       onBack: () {
         if (_searchFocus.hasFocus || _urlFocus.hasFocus) {
           FocusManager.instance.primaryFocus?.unfocus();
+        } else if (!_busy && _manage) {
+          _switchView();
         } else if (!_busy) {
           Navigator.of(context).maybePop();
         }
@@ -127,6 +150,7 @@ class _RomDownloaderScreenState extends State<RomDownloaderScreen> {
   Future<void> _load() async {
     final provider = context.read<SqliteConfigProvider>();
     _prefs = await SharedPreferences.getInstance();
+    _raKey = await RetroAchievementsRepository.getRAApiKey() ?? '';
     if (!mounted) return;
     final stored = _prefs!.getStringList('${_prefix}sources');
     _sources = stored == null
@@ -205,21 +229,59 @@ class _RomDownloaderScreenState extends State<RomDownloaderScreen> {
   SystemModel? _model(String? id) =>
       _systems.where((system) => system.folderName == id).firstOrNull;
 
+  Future<List<String>> _folders(SystemModel model) async =>
+      ArchiveRomRepository.preferredDestinations(
+        model,
+        await ConfigRepository.getUserRomFolders(),
+        p.join(ConfigService.getRealHomePath(), 'Documents', 'Roms'),
+      );
+
   Future<void> _chooseSystem(String? system) async {
     final model = _model(system);
-    final destinations = model == null
-        ? <String>[]
-        : await ArchiveRomRepository.destinations(
-            model,
-            await ConfigRepository.getUserRomFolders(),
-          );
+    final destinations = model == null ? <String>[] : await _folders(model);
+    final artwork = <String, ({int id, String? icon})>{};
+    final ambiguous = <String>{};
+    if (model?.raId case final id?) {
+      for (final game
+          in await RetroAchievementsRepository.downloaderArtworkCatalogue(id)) {
+        final title = ArchiveRomRepository.artworkTitle(game.title);
+        final existing = artwork[title];
+        if (existing != null && existing.id != game.id) ambiguous.add(title);
+        artwork[title] = (id: game.id, icon: game.icon);
+      }
+      ambiguous.forEach(artwork.remove);
+    }
     if (!mounted) return;
     setState(() {
       _system = system;
+      _artwork = artwork;
       _destinations = destinations;
-      _destination = destinations.length == 1 ? destinations.single : null;
+      _destination = destinations.firstOrNull;
       _selected.clear();
     });
+  }
+
+  Future<void> _chooseMenu(
+    List<String> values,
+    String? current,
+    String Function(String) label,
+  ) async {
+    if (values.isEmpty) return;
+    final anchor = _systemControl.currentContext?.findRenderObject();
+    final menuPosition = anchor is RenderBox
+        ? anchor.localToGlobal(Offset(0, anchor.size.height))
+        : const Offset(24, 76);
+    final selected = await showDialog<String>(
+      context: context,
+      builder: (_) => _DownloaderMenu(
+        values: values,
+        current: current,
+        label: label,
+        position: menuPosition,
+      ),
+    );
+    if (!mounted || selected == null) return;
+    await _chooseSystem(selected);
   }
 
   Future<void> _refresh(Iterable<_Source> sources) async {
@@ -320,10 +382,7 @@ class _RomDownloaderScreenState extends State<RomDownloaderScreen> {
         if (model == null ||
             source?.enabled != true ||
             !_sourceSystems(source!).contains(job.system) ||
-            !(await ArchiveRomRepository.destinations(
-              model,
-              await ConfigRepository.getUserRomFolders(),
-            )).contains(job.destination)) {
+            !(await _folders(model)).contains(job.destination)) {
           throw StateError(job.destination);
         }
         final file = _files[job.item]
@@ -342,6 +401,7 @@ class _RomDownloaderScreenState extends State<RomDownloaderScreen> {
           _received = 0;
           _total = file.size;
         });
+        await Directory(job.destination).create();
         _transferTime
           ..reset()
           ..start();
@@ -462,18 +522,37 @@ class _RomDownloaderScreenState extends State<RomDownloaderScreen> {
     return '$transferred · ${mib(_speed)} MiB/s · ${eta.toString().split('.').first}';
   }
 
-  void _move(int delta) {
-    if (_rows.isEmpty) return;
-    setState(() => _focus = (_focus + delta).clamp(0, _rows.length - 1));
-    if (_scroll.hasClients) {
-      final offset = _focus * 58.0;
-      if (offset < _scroll.offset ||
-          offset + 58 > _scroll.offset + _scroll.position.viewportDimension) {
-        _scroll.jumpTo(
-          (offset - 58).clamp(0.0, _scroll.position.maxScrollExtent),
-        );
-      }
+  void _moveVertical(int direction) {
+    final toolbar = _rows.length;
+    if (_focus < toolbar) {
+      final next = _focus + direction * _toolbarColumns;
+      _move(next >= toolbar ? toolbar - _focus : next - _focus);
+    } else {
+      final next = _focus + direction * _columns;
+      _move(next < toolbar ? toolbar - 1 - _focus : next - _focus);
     }
+  }
+
+  void _move(int delta) {
+    final count = _rows.length + _cards.length;
+    if (count == 0) return;
+    setState(() => _focus = (_focus + delta).clamp(0, count - 1));
+    if (!_scroll.hasClients) return;
+    final inToolbar = _focus < _rows.length;
+    final toolbarExtent =
+        (_rows.length / _toolbarColumns).ceil() * _toolbarHeight;
+    final height = inToolbar ? _toolbarHeight : _cardHeight;
+    final offset = inToolbar
+        ? (_focus ~/ _toolbarColumns) * _toolbarHeight
+        : toolbarExtent +
+              ((_focus - _rows.length) ~/ _columns) * (_cardHeight + 10);
+    final viewport = _scroll.position.viewportDimension;
+    final visibleOffset = offset < _scroll.offset
+        ? offset
+        : offset + height > _scroll.offset + viewport
+        ? offset + height - viewport
+        : _scroll.offset;
+    _scroll.jumpTo(visibleOffset.clamp(0.0, _scroll.position.maxScrollExtent));
   }
 
   void _switchView() {
@@ -489,19 +568,44 @@ class _RomDownloaderScreenState extends State<RomDownloaderScreen> {
     VoidCallback? action, {
     String? detail,
     IconData? icon,
+    Key? key,
   }) {
     final index = _rows.length;
+    final colors = Theme.of(context).colorScheme;
+    final foreground = index == _focus
+        ? colors.onPrimaryContainer
+        : colors.onSurface;
     _actions.add(action);
     _rows.add(
       ListTile(
-        title: Text(title, maxLines: 1, overflow: TextOverflow.ellipsis),
+        key: key,
+        title: Text(
+          title,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: TextStyle(
+            color: action == null
+                ? foreground.withValues(alpha: 0.6)
+                : foreground,
+          ),
+        ),
+
         subtitle: detail == null
             ? null
-            : Text(detail, maxLines: 1, overflow: TextOverflow.ellipsis),
+            : Text(
+                detail,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(color: foreground),
+              ),
         leading: icon == null ? null : Icon(icon),
         enabled: action != null,
         selected: index == _focus,
-        selectedTileColor: Theme.of(context).colorScheme.secondaryContainer,
+        selectedTileColor: colors.primaryContainer,
+        selectedColor: colors.onPrimaryContainer,
+        textColor: colors.onSurface,
+        iconColor: colors.onSurfaceVariant,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
         onTap: action == null
             ? null
             : () {
@@ -521,9 +625,14 @@ class _RomDownloaderScreenState extends State<RomDownloaderScreen> {
           controller: controller,
           focusNode: node,
           onChanged: (_) => setState(() {}),
+          style: TextStyle(color: Theme.of(context).colorScheme.onSurface),
           decoration: InputDecoration(
             labelText: label,
             filled: _rows.length == _focus,
+            fillColor: Theme.of(context).colorScheme.surfaceContainerHighest,
+            labelStyle: TextStyle(
+              color: Theme.of(context).colorScheme.onSurface,
+            ),
             isDense: true,
           ),
         ),
@@ -635,13 +744,13 @@ class _RomDownloaderScreenState extends State<RomDownloaderScreen> {
       model?.realName ?? _label(AppLocale.romRepositoryUnmapped),
       categories.isEmpty || _busy
           ? null
-          : () {
-              _chooseSystem(
-                categories[(categories.indexOf(_system ?? '') + 1) %
-                    categories.length],
-              );
-            },
-      icon: Icons.gamepad_outlined,
+          : () => _chooseMenu(
+              categories,
+              _system,
+              (id) => _model(id)?.realName ?? id,
+            ),
+      icon: Icons.arrow_drop_down_circle_outlined,
+      key: _systemControl,
     );
     final active = _sources
         .where(
@@ -772,44 +881,159 @@ class _RomDownloaderScreenState extends State<RomDownloaderScreen> {
         _ => true,
       };
       if (!visible) continue;
-      final detail = [
-        '${(file.size / 1048576).toStringAsFixed(1)} MiB',
-        if (game != null) _label(AppLocale.installed),
-        if (file.restricted) _label(AppLocale.romDownloadRestricted),
-        if (status != null)
-          '${_label(AppLocale.installed)} · ${_label(status.labelKey)}'
-        else
-          _label(RaCompatibilityStatus.unknown.labelKey),
-        if (status == RaCompatibilityStatus.supported &&
-            game?.raNumAchievements != null)
-          '${game!.raNumAchievements} ★',
-      ].join(' · ');
-      _row(
-        game?.displayTitle ?? file.filename,
-        file.restricted || game != null || _busy
-            ? null
-            : () {
-                setState(() {
-                  if (!_selected.remove(id)) _selected.add(id);
-                });
-              },
-        detail: detail,
-        icon: _selected.contains(id)
-            ? Icons.check_box
-            : Icons.videogame_asset_outlined,
-      );
-      _row(_label(AppLocale.romDownloadWishlist), () {
-        setState(() {
-          if (!_wishlist.remove(id)) _wishlist.add(id);
-        });
-        _prefs!.setStringList('${_prefix}wishlist', _wishlist.toList());
-      }, icon: _wishlist.contains(id) ? Icons.star : Icons.star_outline);
+      _cards.add(file);
     }
+  }
+
+  void _toggleSelection(ArchiveRomFile file) {
+    if (_busy || file.restricted || _installed(file) != null) return;
+    final id = _key(file);
+    setState(() {
+      if (!_selected.remove(id)) _selected.add(id);
+    });
+  }
+
+  void _toggleWishlist(ArchiveRomFile file) {
+    final id = _key(file);
+    setState(() {
+      if (!_wishlist.remove(id)) _wishlist.add(id);
+    });
+    _prefs!.setStringList('${_prefix}wishlist', _wishlist.toList());
+  }
+
+  Widget _card(int index) {
+    final file = _cards[index];
+    final colors = Theme.of(context).colorScheme;
+    final focused = _focus == _rows.length + index;
+    final selected = _selected.contains(_key(file));
+    final game = _installed(file);
+    final status = game == null ? null : _statuses[game.romPath];
+    final name = p.basenameWithoutExtension(file.filename);
+    final artwork = _artwork[ArchiveRomRepository.artworkTitle(name)];
+    final gameId = game?.idRa ?? artwork?.id;
+    final icon = RetroAchievementsService.artworkUri(artwork?.icon);
+    final foreground = focused ? colors.onPrimaryContainer : colors.onSurface;
+    Widget placeholder() =>
+        Icon(Icons.videogame_asset_outlined, color: foreground, size: 38);
+    Widget fallback() => icon == null
+        ? placeholder()
+        : Image.network(
+            icon.toString(),
+            fit: BoxFit.contain,
+            cacheWidth: 224,
+            errorBuilder: (_, _, _) => placeholder(),
+          );
+    final cover = gameId == null || _raKey.isEmpty
+        ? null
+        : _covers.putIfAbsent(
+            gameId,
+            () => RetroAchievementsService.getBoxArtUri(gameId, apiKey: _raKey),
+          );
+    return Card(
+      clipBehavior: Clip.antiAlias,
+      margin: EdgeInsets.zero,
+      color: focused ? colors.primaryContainer : colors.surfaceContainer,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(14),
+        side: BorderSide(
+          color: focused
+              ? colors.primary
+              : selected
+              ? colors.secondary
+              : colors.outlineVariant,
+          width: focused || selected ? 2 : 1,
+        ),
+      ),
+      child: InkWell(
+        onTap: () {
+          setState(() => _focus = _rows.length + index);
+          _toggleSelection(file);
+        },
+        child: Padding(
+          padding: const EdgeInsets.all(10),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Expanded(
+                child: Stack(
+                  fit: StackFit.expand,
+                  children: [
+                    Center(
+                      child: cover == null
+                          ? fallback()
+                          : FutureBuilder<Uri?>(
+                              future: cover,
+                              builder: (_, snapshot) => snapshot.data == null
+                                  ? fallback()
+                                  : Image.network(
+                                      snapshot.data.toString(),
+                                      fit: BoxFit.contain,
+                                      cacheWidth: 384,
+                                      errorBuilder: (_, _, _) => fallback(),
+                                    ),
+                            ),
+                    ),
+                    Align(
+                      alignment: Alignment.topRight,
+                      child: IconButton(
+                        tooltip: _label(AppLocale.romDownloadWishlist),
+                        color: foreground,
+                        icon: Icon(
+                          _wishlist.contains(_key(file))
+                              ? Icons.star
+                              : Icons.star_border,
+                        ),
+                        onPressed: () => _toggleWishlist(file),
+                      ),
+                    ),
+                    if (selected)
+                      Align(
+                        alignment: Alignment.topLeft,
+                        child: Icon(Icons.check_circle, color: foreground),
+                      ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 6),
+              Text(
+                game?.displayTitle ?? name,
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  color: foreground,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+              const SizedBox(height: 4),
+              Text(
+                [
+                  '${(file.size / 1048576).toStringAsFixed(1)} MiB',
+                  if (file.restricted)
+                    _label(AppLocale.romDownloadRestricted)
+                  else if (game != null)
+                    _label(AppLocale.installed),
+                ].join(' · '),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(color: foreground, fontSize: 12),
+              ),
+              Text(
+                _label((status ?? RaCompatibilityStatus.unknown).labelKey),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(color: foreground, fontSize: 12),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
   }
 
   @override
   Widget build(BuildContext context) {
     _rows = [];
+    _cards.clear();
     _actions = [];
     if (_prefs != null) {
       _row(
@@ -823,7 +1047,9 @@ class _RomDownloaderScreenState extends State<RomDownloaderScreen> {
         _browseRows();
       }
     }
-    if (_rows.isNotEmpty) _focus = _focus.clamp(0, _rows.length - 1);
+    if (_rows.isNotEmpty) {
+      _focus = _focus.clamp(0, _rows.length + _cards.length - 1);
+    }
     return PopScope(
       canPop: !_busy,
       child: Scaffold(
@@ -845,14 +1071,154 @@ class _RomDownloaderScreenState extends State<RomDownloaderScreen> {
               ),
             if (_busy && _total > 0) Text(_progressSummary),
             Expanded(
-              child: ListView.builder(
-                controller: _scroll,
-                itemExtent: 58,
-                itemCount: _rows.length,
-                itemBuilder: (_, index) => _rows[index],
+              child: LayoutBuilder(
+                builder: (context, constraints) {
+                  _columns = (constraints.maxWidth ~/ 200).clamp(2, 6);
+                  return CustomScrollView(
+                    controller: _scroll,
+                    slivers: [
+                      SliverPadding(
+                        padding: const EdgeInsets.symmetric(horizontal: 14),
+                        sliver: SliverGrid(
+                          gridDelegate:
+                              SliverGridDelegateWithFixedCrossAxisCount(
+                                crossAxisCount: _toolbarColumns,
+                                mainAxisExtent: _toolbarHeight,
+                                crossAxisSpacing: 8,
+                              ),
+                          delegate: SliverChildListDelegate(_rows),
+                        ),
+                      ),
+                      if (_cards.isNotEmpty)
+                        SliverPadding(
+                          padding: const EdgeInsets.fromLTRB(14, 8, 14, 14),
+                          sliver: SliverGrid.builder(
+                            gridDelegate:
+                                SliverGridDelegateWithFixedCrossAxisCount(
+                                  crossAxisCount: _columns,
+                                  mainAxisExtent: _cardHeight,
+                                  mainAxisSpacing: 10,
+                                  crossAxisSpacing: 10,
+                                ),
+                            itemCount: _cards.length,
+                            itemBuilder: (_, index) => _card(index),
+                          ),
+                        ),
+                    ],
+                  );
+                },
               ),
             ),
           ],
+        ),
+      ),
+    );
+  }
+}
+
+class _DownloaderMenu extends StatefulWidget {
+  const _DownloaderMenu({
+    required this.values,
+    required this.current,
+    required this.label,
+    required this.position,
+  });
+
+  final Offset position;
+  final List<String> values;
+  final String? current;
+  final String Function(String) label;
+
+  @override
+  State<_DownloaderMenu> createState() => _DownloaderMenuState();
+}
+
+class _DownloaderMenuState extends State<_DownloaderMenu> {
+  static const _extent = 52.0;
+  late int _selected;
+  late final ScrollController _scroll;
+  late final GamepadNavigation _nav;
+  late final String _layer = 'rom-downloader-menu-${identityHashCode(this)}';
+
+  @override
+  void initState() {
+    super.initState();
+    _selected = widget.values
+        .indexOf(widget.current ?? '')
+        .clamp(0, widget.values.length - 1);
+    _scroll = ScrollController(initialScrollOffset: _selected * _extent);
+    _nav = GamepadNavigation(
+      onNavigateUp: () => _move(-1),
+      onNavigateDown: () => _move(1),
+      onLeftTrigger: () => _move(-7),
+      onRightTrigger: () => _move(7),
+      onBack: () => Navigator.of(context).pop(),
+      onSelectItem: () => Navigator.of(context).pop(widget.values[_selected]),
+    );
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      _nav.initialize();
+      GamepadNavigationManager.pushLayer(
+        _layer,
+        onActivate: _nav.activate,
+        onDeactivate: _nav.deactivate,
+        modal: true,
+      );
+    });
+  }
+
+  void _move(int delta) {
+    setState(
+      () => _selected = (_selected + delta).clamp(0, widget.values.length - 1),
+    );
+    if (!_scroll.hasClients) return;
+    final offset = _selected * _extent;
+    final viewport = _scroll.position.viewportDimension;
+    if (offset < _scroll.offset ||
+        offset + _extent > _scroll.offset + viewport) {
+      _scroll.jumpTo(
+        (offset - viewport / 2).clamp(0.0, _scroll.position.maxScrollExtent),
+      );
+    }
+  }
+
+  @override
+  void dispose() {
+    GamepadNavigationManager.popLayer(_layer);
+    _nav.dispose();
+    _scroll.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    return Dialog(
+      alignment: Alignment.topLeft,
+      insetPadding: EdgeInsets.fromLTRB(
+        widget.position.dx.clamp(
+          12.0,
+          (MediaQuery.sizeOf(context).width - 390).clamp(12.0, double.infinity),
+        ),
+        widget.position.dy.clamp(12.0, 110.0),
+        12,
+        12,
+      ),
+      child: SizedBox(
+        width: 380,
+        height: (widget.values.length * _extent).clamp(_extent, 390.0),
+        child: ListView.builder(
+          controller: _scroll,
+          itemExtent: _extent,
+          itemCount: widget.values.length,
+          itemBuilder: (_, index) => ListTile(
+            title: Text(widget.label(widget.values[index])),
+            selected: index == _selected,
+            selectedColor: colors.onPrimaryContainer,
+            selectedTileColor: colors.primaryContainer,
+            textColor: colors.onSurface,
+            onTap: () => Navigator.of(context).pop(widget.values[index]),
+          ),
         ),
       ),
     );

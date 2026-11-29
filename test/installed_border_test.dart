@@ -374,4 +374,46 @@ void main() {
     expect(gameplay.x + gameplay.width, lessThan(320));
     expect(gameplay.y + gameplay.height, lessThan(200));
   });
+  test(
+    'renders locally registered DS artwork for the intended screen geometry',
+    () async {
+      final root = Platform.environment['NEOSTATION_DS_PACK']!;
+      final borders = await InstalledBorder.discover(root, 'ds-hacks');
+      final variants = borders.where(
+        (border) =>
+            border.source == 'custom' &&
+            RegExp(
+              r'^NDS[-_A-Za-z]* \((Zero Gap|Side by Side|Single Screen)\)$',
+            ).hasMatch(border.name),
+      );
+      expect(variants, hasLength(9));
+      for (final border in variants) {
+        final aspect = border.layoutAspect!;
+        expect(
+          aspect,
+          border.name.endsWith('(Zero Gap)')
+              ? 2 / 3
+              : border.name.endsWith('(Side by Side)')
+              ? 8 / 3
+              : 4 / 3,
+        );
+        for (final display in [
+          (width: 320, height: 200),
+          (width: 1280, height: 800),
+        ]) {
+          final rendered = await border.render(aspect, display: display);
+          expect(rendered, isNotNull, reason: '${border.name} at $display');
+          expect(
+            GameplayViewport.fit(
+              opening: rendered!.opening,
+              aspectRatio: aspect,
+            ),
+            isNotNull,
+            reason: border.name,
+          );
+        }
+      }
+    },
+    skip: Platform.environment['NEOSTATION_DS_PACK'] == null,
+  );
 }

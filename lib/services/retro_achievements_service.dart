@@ -525,6 +525,30 @@ class RetroAchievementsService {
     }
   }
 
+  static Uri? artworkUri(Object? value) {
+    if (value is! String ||
+        !RegExp(r'^/Images/[0-9]+\.png$').hasMatch(value) ||
+        value == '/Images/000001.png') {
+      return null;
+    }
+    return Uri.https('media.retroachievements.org', value);
+  }
+
+  static Future<Uri?> getBoxArtUri(int gameId, {required String apiKey}) async {
+    final summary = await _getScrapeSummary(gameId, apiKey, null);
+    final cover = summary['ImageBoxArt'];
+    if (cover == null ||
+        const [
+          'ImageIcon',
+          'GameIcon',
+          'ImageTitle',
+          'ImageIngame',
+        ].any((field) => summary[field] == cover)) {
+      return null;
+    }
+    return artworkUri(cover);
+  }
+
   static Future<Map<String, Object?>> _getScrapeSummary(
     int gameId,
     String apiKey,

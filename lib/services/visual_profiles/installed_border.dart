@@ -114,6 +114,7 @@ class InstalledBorder {
     File file,
     String system, {
     PixelRect? stackedOpening,
+    double? dsLayoutAspect,
   }) {
     final key = path.basenameWithoutExtension(file.path);
     return InstalledBorder._(
@@ -125,6 +126,7 @@ class InstalledBorder {
       stackedDs: stackedOpening != null,
       layoutAspect: switch (parentSystemId(system)) {
         '3ds' => 5 / 6,
+        'ds' when dsLayoutAspect != null => dsLayoutAspect,
         'ds' when stackedOpening == null => 8 / 3,
         _ => null,
       },
@@ -278,7 +280,15 @@ class InstalledBorder {
         final stackedOpening = parentSystemId(system) == 'ds'
             ? await _customStackedOpening(file)
             : null;
-        final border = _custom(file, system, stackedOpening: stackedOpening);
+        final border = _custom(
+          file,
+          system,
+          stackedOpening: stackedOpening,
+          dsLayoutAspect:
+              parentSystemId(system) == 'ds' && stackedOpening == null
+              ? await _customDsAspect(file)
+              : null,
+        );
         if (customIds.add(border.id)) borders.add(border);
       }
     }
@@ -286,6 +296,24 @@ class InstalledBorder {
       final byName = a.name.toLowerCase().compareTo(b.name.toLowerCase());
       return byName != 0 ? byName : a.id.compareTo(b.id);
     });
+  }
+
+  static Future<double?> _customDsAspect(File image) async {
+    final marker = File(path.setExtension(image.path, '.layout'));
+    try {
+      if (await FileSystemEntity.type(marker.path, followLinks: false) !=
+              FileSystemEntityType.file ||
+          await marker.length() > 64) {
+        return null;
+      }
+      return switch ((await marker.readAsString()).trim()) {
+        'ds-stacked-zero-gap' => 2 / 3,
+        'ds-single' => 4 / 3,
+        _ => null,
+      };
+    } on FileSystemException {
+      return null;
+    }
   }
 
   static Future<PixelRect?> _customStackedOpening(File image) async {
