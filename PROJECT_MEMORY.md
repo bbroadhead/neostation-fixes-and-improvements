@@ -31,3 +31,11 @@ Sharp & Clean is the explicit default preset. The current preview leaves existin
 See [ROADMAP.md](ROADMAP.md), [KNOWN_ISSUES.md](KNOWN_ISSUES.md), [SESSION_LOG.md](SESSION_LOG.md), and [BUILD_HISTORY.md](BUILD_HISTORY.md).
 
 November 28 follow-up. Build 2155 retains the current Steam shortcut and archives 2154. The live NeoStation launcher uses the user Flatpak RetroArch through EmuDeck. `NeoStation Saves` opens its configured saves path. Child games use canonical parent definitions for launch while preserving library membership. The downloader and DeSmuME changes are in `cbf424e`. The installed bsnes-jg core uses the supplied original Japanese BS-X Rev 1 BIOS for subsystem boot. RetroArch 1.22.2 excludes that load path from achievements initialization. See [SteamOS 2155](docs/STEAMOS_2155.md).
+
+November 28 downloader follow-up. Build 2156 has the keyboard/controller
+system dropdown, responsive cover grid and explicit focus contrast.
+Its default target is each system's folder under `~/Documents/Roms`.
+The downloader uses RetroAchievements box art where the catalogue and
+connected account supply it. Nine local DS variants support stacked
+zero-gap, side-by-side, and single-screen layouts. See
+[build history](BUILD_HISTORY.md) and [local bezel layouts](docs/HANDHELD_BEZELS.md).

@@ -129,3 +129,20 @@ Build 2152 is archived under `/home/deck/Documents/neostation/neostation-archive
 - Installed as `neostation-linux-x86_64-0.16.1+2155-steamos-launch-and-downloader.AppImage` in `~/Documents/neostation/`. SHA-256 `14d5d50f1da05b547ea7db32d497f9ee71109d44307428e439dbb598f1a38e91`.
 - Preserved the existing Steam target and earlier alias. Archived the untouched 2154 binary and checksum in `neostation-archive/`.
 - Clean analysis, 164 focused Flutter and 479 pure Dart tests passed. The broad offline Flutter run passed 4,199 tests and had one test-home fixture failure. That test passed in the focused rerun. The isolated packaged starts retained 1,168 ROM rows and passed SQLite quick checks. Grandia, standard and hacked DS game handoffs and BS-X argument order passed. The packaged downloader opened from the preserved shortcut and located a cached 3DO entry through search. See [the detailed report](docs/STEAMOS_2155.md).
+
+## 2156 — Downloader cover grid and DeSmuME local bezels
+
+- Source `25306c1` on `feature/steamos-stable-2145-refinements`. The Linux
+  x86_64 release uses the 2155 AppImage runtime and `LIBRETRO_ARTWORK=true`.
+  Compared each changed runtime source file with the packaged build source.
+- Installed `neostation-linux-x86_64-0.16.1+2156-steamos-downloader-grid-and-ds-bezels.AppImage`
+  in `~/Documents/neostation/`. SHA-256
+  `e84a75e00ec593fd0b1508c848710829c5e828d148c1562232c176ede5c22b13`.
+  Archived 2155 and preserved the existing Steam path through its aliases.
+- Static analysis and formatting passed. All 51 targeted Flutter tests
+  passed, including rendering nine local DS variants at 320×200 and
+  1280×800. The packaged Desktop Mode keyboard smoke opened and selected
+  a system in the dropdown, searched its cached repository, and rendered
+  the focus state and RetroAchievements icon on a selected card. A separate
+  packaged DeSmuME launch rendered the local NDS Night zero-gap artwork.
+  The cover lookup uses the connected account's game-summary API.
