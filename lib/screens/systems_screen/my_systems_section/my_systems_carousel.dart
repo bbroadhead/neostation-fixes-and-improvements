@@ -1,4 +1,4 @@
-import '../../collections_screen/ra_incompatible_games_screen.dart';
+import '../../rom_downloader_screen/rom_downloader_screen.dart';
 
 import 'dart:io';
 
@@ -572,8 +572,8 @@ class _MySystemsCarouselState extends State<MySystemsCarousel> {
           context,
           MaterialPageRoute(builder: (context) => targetScreen),
         );
-      } else if (systemInfo.folderName == raCompatibilityHomeFolder) {
-        if (context.mounted) await openRaCompatibilityReview(context);
+      } else if (systemInfo.folderName == romDownloaderHomeFolder) {
+        if (context.mounted) await openRomDownloader(context);
       } else if (systemInfo.folderName == SystemFolderNames.search) {
         // Mirrors the grid's branch, for the same reason as Collections below.
         await openSearch(context);

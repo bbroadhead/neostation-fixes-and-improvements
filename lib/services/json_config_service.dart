@@ -10,6 +10,7 @@ import 'package:path/path.dart' as p;
 import '../models/system_model.dart';
 import '../models/system_family.dart';
 import '../models/system_configuration.dart';
+import 'game/satellaview_launch.dart';
 
 /// Service responsible for loading and parsing system configuration JSON files.
 ///
@@ -243,7 +244,10 @@ class JsonConfigService {
                 : (jsonMap.containsKey('players') ? 'players' : null);
 
             if (emulatorsKey != null) {
-              final playersList = jsonMap[emulatorsKey] as List;
+              final playersList = SatellaviewLaunch.withDirectBoot(
+                systemModel.folderName,
+                jsonMap[emulatorsKey] as List,
+              );
               emulators = playersList
                   .map((e) => EmulatorDefinition.fromJson(e))
                   .toList();

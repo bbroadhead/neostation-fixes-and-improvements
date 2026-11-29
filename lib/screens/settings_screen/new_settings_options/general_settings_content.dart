@@ -1,3 +1,5 @@
+import '../../collections_screen/ra_incompatible_games_screen.dart';
+
 import 'dart:async';
 import 'dart:io';
 
@@ -267,7 +269,7 @@ class GeneralSettingsContentState extends State<GeneralSettingsContent>
     count++; // Cloud-save mark in the game views
     count++; // Preferred artwork provider
     count++; // Achievement badges on game tiles
-    count++; // RetroAchievements compatibility home
+    count++; // RetroAchievements compatibility review
     count++; // RetroAchievements connection notices
     count++; // Match RetroAchievements on startup
     if (Platform.isAndroid) {
@@ -495,9 +497,7 @@ class GeneralSettingsContentState extends State<GeneralSettingsContent>
     currentItemIndex++;
 
     if (index == currentItemIndex) {
-      configProvider.updateRaCompatibilityHome(
-        !configProvider.raCompatibilityHome,
-      );
+      openRaCompatibilityReview(context);
       return;
     }
     currentItemIndex++;
@@ -1052,7 +1052,6 @@ class GeneralSettingsContentState extends State<GeneralSettingsContent>
                 SizedBox(height: 12.r),
                 () {
                   final index = currentItemIdx++;
-                  final provider = context.watch<SqliteConfigProvider>();
                   return SettingRow(
                     key: _itemKeys[index],
                     onTap: () => selectItem(index),
@@ -1061,11 +1060,7 @@ class GeneralSettingsContentState extends State<GeneralSettingsContent>
                         widget.selectedContentIndex == index,
                     title: AppLocale.raCompatibilityHome.getString(context),
                     subtitle: '',
-                    trailing: CustomToggleSwitch(
-                      value: provider.raCompatibilityHome,
-                      onChanged: provider.updateRaCompatibilityHome,
-                      activeColor: theme.colorScheme.primary,
-                    ),
+                    trailing: const Icon(Icons.chevron_right),
                   );
                 }(),
 

@@ -1,3 +1,5 @@
+import 'system_list_builder.dart';
+
 import 'package:flutter/material.dart';
 import 'package:neostation/l10n/app_locale.dart';
 import 'package:flutter_localization/flutter_localization.dart';
@@ -585,7 +587,8 @@ class _SystemCardState extends State<SystemCard> {
     // The Search card carries the magnifier the Search tab used to show, drawn
     // rather than bundled so it takes the theme's colours. It only stands in
     // for missing art: a theme that ships a `search` background still wins.
-    if (widget.info.folderName == SystemFolderNames.search) {
+    if (widget.info.folderName == SystemFolderNames.search ||
+        widget.info.folderName == romDownloaderHomeFolder) {
       return Stack(
         fit: StackFit.expand,
         children: [
@@ -593,7 +596,9 @@ class _SystemCardState extends State<SystemCard> {
           LayoutBuilder(
             builder: (context, box) => Center(
               child: Icon(
-                Symbols.search_rounded,
+                widget.info.folderName == romDownloaderHomeFolder
+                    ? Symbols.download_rounded
+                    : Symbols.search_rounded,
                 size: box.biggest.shortestSide * 0.55,
                 weight: 600,
                 color: Theme.of(context).colorScheme.onSurface

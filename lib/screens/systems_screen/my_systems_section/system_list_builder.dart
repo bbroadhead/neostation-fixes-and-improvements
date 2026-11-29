@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_localization/flutter_localization.dart';
 import 'package:neostation/constants/system_folder_names.dart';
@@ -107,13 +109,13 @@ List<SystemInfo> buildSystemsList({
   return [
     ...recentGames,
     ...detectedSystems,
-    if (configProvider.raCompatibilityHome)
+    if (Platform.isLinux)
       SystemInfo(
-        folderName: raCompatibilityHomeFolder,
-        title: AppLocale.raCompatibilityHome.getString(context),
+        folderName: romDownloaderHomeFolder,
+        title: AppLocale.romDownloader.getString(context),
         color: Theme.of(context).colorScheme.secondaryContainer,
       ),
   ];
 }
 
-const raCompatibilityHomeFolder = 'virtual:ra-compatibility';
+const romDownloaderHomeFolder = 'virtual:rom-downloader';

@@ -20,3 +20,12 @@ String emulatorIdForSystem(String emulatorId, String from, String to) {
       : emulatorId;
   return '${systemDefinitionId(to)}.$suffix';
 }
+
+/// Converts a persisted child emulator ID to its parent definition ID.
+String canonicalEmulatorId(String emulatorId, String librarySystemId) {
+  final parent = parentSystemId(librarySystemId);
+  final prefix = '${systemDefinitionId(librarySystemId)}.';
+  return parent != librarySystemId && emulatorId.startsWith(prefix)
+      ? emulatorIdForSystem(emulatorId, librarySystemId, parent)
+      : emulatorId;
+}

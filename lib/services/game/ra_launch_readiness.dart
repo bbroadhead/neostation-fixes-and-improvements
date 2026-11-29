@@ -10,6 +10,7 @@ import '../retro_achievements_service.dart';
 import '../linux_emulator_discovery.dart';
 import '../visual_profiles/retroarch_visual_session.dart';
 import 'game_launch_service.dart';
+import 'satellaview_launch.dart';
 
 enum RaLaunchReadiness { verified, warning, unsupported, unknown }
 
@@ -43,6 +44,13 @@ class RaLaunchReadinessService {
         game,
       );
       if (emulatorId == null) return RaLaunchReadiness.unknown;
+      if (SatellaviewLaunch.usesSubsystem(
+        system.folderName,
+        path,
+        emulatorId,
+      )) {
+        return RaLaunchReadiness.unsupported;
+      }
       final emulators = await EmulatorRepository.getEmulatorsForSystemCurrentOs(
         systemId,
       );

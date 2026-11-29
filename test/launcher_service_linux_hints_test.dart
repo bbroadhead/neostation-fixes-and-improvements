@@ -84,6 +84,47 @@ void main() {
     expect(command['args'].toString(), contains('dolphin_libretro.so'));
   });
 
+  for (final (id, player, filename) in [
+    ('gb', 'gambatte', 'Game.gb'),
+    ('gbc', 'gambatte', 'Grandia [T-En].gbc'),
+    ('gba', 'mgba', 'Game.gba'),
+    ('nes', 'nestopia', 'Game.nes'),
+    ('snes', 'snes9x', 'Game.sfc'),
+    ('n64', 'mupen64plus_next', 'Game.z64'),
+    ('ds', 'desmume', 'Game.nds'),
+    ('genesis', 'genesis_plus_gx', 'Game.md'),
+  ]) {
+    test(
+      '$id library and hack paths resolve one parent launch definition',
+      () async {
+        final child = id == 'genesis' ? 'gen-hacks' : '$id-hacks';
+        final alias = id == 'genesis' ? 'genesis-hacks' : child;
+        expect(await service.loadSystemConfig('$alias.json'), isTrue);
+        final standard = system.copyWith(folderName: id);
+        final hack = system.copyWith(folderName: child);
+        final rom = game.copyWith(romPath: '/roms/$child/$filename');
+        final base = service.getLaunchCommand(standard, rom, '$id.ra.$player');
+        final inherited = service.getLaunchCommand(
+          hack,
+          rom,
+          '$alias.ra.$player',
+        );
+        expect(base, isNotEmpty);
+        expect(inherited['argv'], base['argv']);
+        expect(inherited['profile_emulator_id'], '$alias.ra.$player');
+        expect(
+          service.getLaunchCommand(hack, rom, '$id.ra.$player')['argv'],
+          base['argv'],
+        );
+        expect(service.getPlayerConfig(child, '$alias.ra.removed'), isNull);
+        expect(
+          service.getLaunchCommand(hack, rom, '$alias.ra.removed'),
+          isEmpty,
+        );
+      },
+    );
+  }
+
   group('getLinuxDiscoveryHints', () {
     // The emulator *list* has to answer "is this installed?" with no game in
     // hand, so it cannot go through getLaunchCommand. Without these hints a

@@ -6,6 +6,7 @@ import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:path/path.dart' as path;
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../../models/system_family.dart';
 import '../../models/visual_profile.dart';
 import '../../repositories/visual_profile_repository.dart';
 import '../config_service.dart';
@@ -531,7 +532,7 @@ class RetroArchVisualSession {
     String? romPath,
   }) async {
     final fallback = InstalledBorder.geometry(system);
-    final family = system.replaceFirst(RegExp(r'-hacks$'), '');
+    final family = parentSystemId(system);
     if (!const {'ws', 'wsc', 'ds', '3ds'}.contains(family)) return fallback;
     if (coreFilename == null) return null;
     try {
@@ -551,7 +552,7 @@ class RetroArchVisualSession {
     String? romPath,
     String system,
   ) async {
-    final family = system.replaceFirst(RegExp(r'-hacks$'), '');
+    final family = parentSystemId(system);
     if (!const {'ws', 'wsc', 'ds', '3ds'}.contains(family)) {
       return InstalledBorder.geometry(system);
     }
@@ -570,7 +571,8 @@ class RetroArchVisualSession {
     };
     final core = path.basenameWithoutExtension(corePath);
     final modernMelonDs = family == 'ds' && core == 'melondsds_libretro';
-    if (core != expectedCore && !modernMelonDs) return null;
+    final desmume = family == 'ds' && core == 'desmume_libretro';
+    if (core != expectedCore && !modernMelonDs && !desmume) return null;
     final source = await _optionsSource(
       root,
       base,
@@ -581,6 +583,18 @@ class RetroArchVisualSession {
     if (source == null) return null;
     final config = await source.readAsString();
     if (config.contains('#include')) return null;
+    if (desmume) {
+      final layout = _value(config, 'desmume_screens_layout') ?? 'top/bottom';
+      final gap = int.tryParse(_value(config, 'desmume_screens_gap') ?? '0');
+      if (gap == null || gap < 0 || gap > 100) return null;
+      return switch (layout) {
+        'top/bottom' ||
+        'bottom/top' => (aspect: 256 / (384 + gap), nativeHeight: 384 + gap),
+        'left/right' || 'right/left' => (aspect: 8 / 3, nativeHeight: 192),
+        'top only' || 'bottom only' => (aspect: 4 / 3, nativeHeight: 192),
+        _ => null,
+      };
+    }
     if (family == '3ds') {
       return switch (_value(config, 'citra_layout_option')) {
         null ||

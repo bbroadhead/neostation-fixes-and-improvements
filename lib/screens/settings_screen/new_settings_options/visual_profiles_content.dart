@@ -1,3 +1,5 @@
+import '../../../models/system_family.dart';
+
 import 'package:neostation/services/visual_profiles/dolphin_visual_profile.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_localization/flutter_localization.dart';
@@ -82,7 +84,10 @@ class VisualProfilesContentState extends State<VisualProfilesContent> {
       return;
     }
     final system = systems[index - 1];
-    final systemScope = (systemId: system.id!, emulatorId: null);
+    final systemScope = (
+      systemId: parentSystemId(system.id!),
+      emulatorId: null,
+    );
     setState(() => _saving = true);
     var saved = false;
     try {
@@ -116,7 +121,9 @@ class VisualProfilesContentState extends State<VisualProfilesContent> {
       }
       final scope = (
         systemId: systemScope.systemId,
-        emulatorId: selection.emulatorId,
+        emulatorId: selection.emulatorId == null
+            ? null
+            : canonicalEmulatorId(selection.emulatorId!, system.id!),
       );
       final stored =
           repository.read(scope) ??
@@ -125,7 +132,7 @@ class VisualProfilesContentState extends State<VisualProfilesContent> {
       final core = scope.emulatorId == null
           ? defaultEmulator
           : cores
-                .where((emulator) => emulator.uniqueId == scope.emulatorId)
+                .where((emulator) => emulator.uniqueId == selection.emulatorId)
                 .firstOrNull;
       final geometry = await RetroArchVisualSession.previewBorderGeometry(
         system: system.folderName,

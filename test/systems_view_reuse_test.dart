@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_localization/flutter_localization.dart';
@@ -176,16 +178,19 @@ void main() {
       'gb',
       'gb-hacks',
       'nes',
+      if (Platform.isLinux) romDownloaderHomeFolder,
     ]);
     expect(folders(['gb', 'gba', 'gb-hacks', 'nes']), [
       'gb',
       'gb-hacks',
       'gba',
       'nes',
+      if (Platform.isLinux) romDownloaderHomeFolder,
     ]);
     expect(folders(['gb-hacks', 'gba', 'gb'], hidden: {'gb'}), [
       'gb-hacks',
       'gba',
+      if (Platform.isLinux) romDownloaderHomeFolder,
     ]);
   });
 

@@ -1,3 +1,5 @@
+import 'satellaview_launch.dart';
+
 import 'dart:io';
 
 import 'package:flutter_localization/flutter_localization.dart';
@@ -1337,6 +1339,18 @@ class GameLaunchService {
         }
       }
 
+      if (SatellaviewLaunch.usesSubsystem(
+        system.folderName,
+        game.romPath,
+        launchCmd['unique_id'] as String?,
+      )) {
+        args = SatellaviewLaunch.subsystemArguments(
+          args,
+          game.romPath!,
+          await SatellaviewLaunch.biosPath(executable),
+        );
+      }
+
       final env = Map<String, String>.from(Platform.environment);
       if (Platform.isMacOS) {
         env['HOME'] = ConfigService.getRealHomePath();
@@ -1370,7 +1384,9 @@ class GameLaunchService {
           ? await RetroArchVisualSession.prepare(
               executable: executable,
               systemId: system.id ?? system.folderName,
-              emulatorId: launchCmd['unique_id']?.toString(),
+              emulatorId:
+                  launchCmd['profile_emulator_id']?.toString() ??
+                  launchCmd['unique_id']?.toString(),
               corePath: visualCore,
               systemFolder: system.folderName,
               display: (
@@ -1467,10 +1483,33 @@ class GameLaunchService {
   _preferredEmulator(SystemModel system, GameModel game) async {
     final perGame = game.emulatorName;
     if (perGame != null) {
-      return (uniqueId: perGame, explicit: true, source: 'per-game override');
+      final parent = parentSystemId(system.folderName);
+      final effective =
+          parent != system.folderName && perGame.startsWith('$parent.')
+          ? emulatorIdForSystem(perGame, parent, system.folderName)
+          : perGame;
+      return (uniqueId: effective, explicit: true, source: 'per-game override');
     }
     if (system.id == null) {
       return (uniqueId: null, explicit: false, source: 'none');
+    }
+    if (Platform.isLinux &&
+        SatellaviewLaunch.isMemoryPack(system.folderName, game.romPath)) {
+      final emulators = await loadEmulatorsForSystem(system);
+      final preferred = emulators
+          .where(
+            (emulator) =>
+                emulator.isInstalled &&
+                emulator.uniqueId.endsWith('.ra.bsnes-jg'),
+          )
+          .firstOrNull;
+      if (preferred != null) {
+        return (
+          uniqueId: preferred.uniqueId,
+          explicit: false,
+          source: 'Satellaview memory pack',
+        );
+      }
     }
     final userDefault =
         await EmulatorRepository.getUserDefaultEmulatorForSystem(system.id!);
@@ -1572,6 +1611,18 @@ class GameLaunchService {
         if (e.uniqueId == uid && e.isInstalled) return true;
       }
       return false;
+    }
+
+    if (Platform.isLinux &&
+        parentSystemId(system.folderName) == 'satellaview') {
+      final bsnes = all
+          .where(
+            (emulator) =>
+                emulator.isInstalled &&
+                emulator.uniqueId.endsWith('.ra.bsnes-jg'),
+          )
+          .firstOrNull;
+      if (bsnes != null) return bsnes;
     }
 
     // 2. Prefer a genuinely-installed standalone. This is what fixes the

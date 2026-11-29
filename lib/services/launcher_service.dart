@@ -12,6 +12,7 @@ import '../repositories/game_repository.dart';
 import '../utils/disc/disc_paths.dart';
 import '../utils/disc/m3u_playlist.dart';
 import 'logger_service.dart';
+import 'game/satellaview_launch.dart';
 import 'config_service.dart';
 import 'systems_update_service.dart';
 
@@ -56,41 +57,17 @@ class LauncherService {
           ? jsonFileName.substring(0, jsonFileName.length - 5)
           : jsonFileName;
       final parent = parentSystemId(requested);
+      if (parent != requested) return await loadSystemConfig('$parent.json');
+
       final config = await _readSystemConfig(jsonFileName);
-      if (parent != requested && await loadSystemConfig('$parent.json')) {
-        final parentConfig = _configs[parent]!;
-        final effective = config ?? {...parentConfig, 'emulators': const []};
-        final players = <String, Map<String, dynamic>>{
-          for (final entry
-              in (effective['emulators'] ?? effective['players'] ?? []) as List)
-            entry['unique_id'].toString(): Map<String, dynamic>.from(
-              entry as Map,
-            ),
-        };
-        for (final entry
-            in (parentConfig['emulators'] ?? parentConfig['players'] ?? [])
-                as List) {
-          final id = emulatorIdForSystem(
-            entry['unique_id'].toString(),
-            parent,
-            requested,
-          );
-          players[id] = {
-            ...Map<String, dynamic>.from(entry as Map),
-            'unique_id': id,
-          };
-        }
-        final inherited = {
-          ...effective,
-          'system': {...effective['system'] as Map, 'id': requested},
-          'emulators': players.values.toList(),
-        };
-        _configs[requested] = inherited;
-      } else if (config != null) {
-        _configs[config['system']['id'].toString()] = config;
-      } else {
-        return false;
-      }
+      if (config == null) return false;
+      _configs[requested] = {
+        ...config,
+        'emulators': SatellaviewLaunch.withDirectBoot(
+          requested,
+          (config['emulators'] ?? config['players'] ?? const []) as List,
+        ),
+      };
 
       LoggerService.instance.log(
         'Loaded configuration for $requested',
@@ -123,16 +100,24 @@ class LauncherService {
   /// Retrieves the detailed configuration for a specific player (emulator)
   /// within a system.
   Map<String, dynamic>? getPlayerConfig(String systemId, String uniqueId) {
-    final config = _configs[systemId];
+    final parent = parentSystemId(systemId);
+    final config = _configs[parent];
     if (config == null) return null;
+    final players = _players(config);
+    final canonicalId = canonicalEmulatorId(uniqueId, systemId);
 
-    final List players =
-        (config['emulators'] ?? config['players'] ?? []) as List;
-    return players.firstWhere(
-      (p) => p['unique_id'] == uniqueId,
-      orElse: () => null,
-    );
+    for (final player in players) {
+      if (player['unique_id'] == canonicalId) return player;
+    }
+    for (final player in players) {
+      if (player['name'] == uniqueId) return player;
+    }
+    return null;
   }
+
+  Iterable<Map<String, dynamic>> _players(Map<String, dynamic> config) =>
+      ((config['emulators'] ?? config['players'] ?? const []) as List)
+          .cast<Map<String, dynamic>>();
 
   /// Returns the Linux discovery hints for one emulator, or `null` when the
   /// system config isn't loaded or the emulator declares no Linux block.
@@ -176,16 +161,7 @@ class LauncherService {
     GameModel game,
     String? preferredPlayerId,
   ) {
-    Map<String, dynamic>? config = _configs[system.folderName];
-
-    if (config == null) {
-      for (final c in _configs.values) {
-        if (c['system']['id'] == system.folderName) {
-          config = c;
-          break;
-        }
-      }
-    }
+    final config = _configs[parentSystemId(system.folderName)];
 
     if (config == null) {
       LoggerService.instance.log(
@@ -195,21 +171,12 @@ class LauncherService {
       return {};
     }
 
-    final List players =
-        (config['emulators'] ?? config['players'] ?? []) as List;
+    final players = _players(config);
     if (players.isEmpty) return {};
 
     Map<String, dynamic>? player;
     if (preferredPlayerId != null) {
-      player = players.firstWhere(
-        (p) => p['unique_id'] == preferredPlayerId,
-        orElse: () => null,
-      );
-
-      player ??= players.firstWhere(
-        (p) => p['name'] == preferredPlayerId,
-        orElse: () => null,
-      );
+      player = getPlayerConfig(system.folderName, preferredPlayerId);
 
       if (player == null) {
         // A specific emulator was requested but it no longer exists in the
@@ -232,7 +199,7 @@ class LauncherService {
 
     player ??= players.first;
 
-    final platforms = player!['platforms'] as Map<String, dynamic>?;
+    final platforms = player['platforms'] as Map<String, dynamic>?;
     if (platforms == null) return {};
 
     Map<String, dynamic>? platformConfig;
@@ -369,6 +336,11 @@ class LauncherService {
 
       if (player.containsKey('unique_id')) {
         result['unique_id'] = player['unique_id'];
+        result['profile_emulator_id'] = emulatorIdForSystem(
+          player['unique_id'].toString(),
+          parentSystemId(system.folderName),
+          system.folderName,
+        );
       }
 
       final rawArgs = platformConfig['args']?.toString() ?? '';

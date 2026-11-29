@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../models/visual_profile.dart';
+import '../models/system_family.dart';
 
 /// Stores independently editable scopes. A game key is its stable library
 /// identity, supplied by the caller.
@@ -53,10 +54,22 @@ class VisualProfileRepository {
   }) {
     final system = (systemId: systemId, emulatorId: null);
     final emulator = (systemId: systemId, emulatorId: emulatorId);
+    final parent = parentSystemId(systemId);
+    final parentSystem = (systemId: parent, emulatorId: null);
+    final parentEmulator = (
+      systemId: parent,
+      emulatorId: emulatorId == null
+          ? null
+          : canonicalEmulatorId(emulatorId, systemId),
+    );
     final choices = [
       if (romPath != null) ...[
         (emulator, romPath),
         if (emulator != system) (system, romPath),
+      ],
+      if (parent != systemId) ...[
+        (parentEmulator, null),
+        if (parentEmulator != parentSystem) (parentSystem, null),
       ],
       (emulator, null),
       if (emulator != system) (system, null),

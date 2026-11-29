@@ -373,7 +373,7 @@ void main() {
         await File(path.join(directory.path, '$label.opt'))
             .writeAsString(native);
         await profiles.save((
-          systemId: system,
+          systemId: system == 'ds-hacks' ? 'ds' : system,
           emulatorId: null,
         ), VisualProfile(borderId: border));
         final session = (await RetroArchVisualSession.prepare(
@@ -427,6 +427,20 @@ void main() {
         'Game.nds',
       );
 
+      Future<String> desmume(
+        String layout, {
+        int gap = 0,
+        String system = 'ds',
+        String border = 'neostation/ds-stacked',
+      }) => configFor(
+        system,
+        'desmume',
+        'DeSmuME',
+        'desmume_screens_layout = "$layout"\ndesmume_screens_gap = "$gap"',
+        border,
+        'Game.nds',
+      );
+
       Future<String> citra(String layout) => configFor(
         '3ds',
         'citra',
@@ -455,6 +469,25 @@ void main() {
         ),
         isNull,
       );
+      expect(aspect(await desmume('top/bottom')), closeTo(2 / 3, .005));
+      expect(
+        aspect(
+          await desmume(
+            'right/left',
+            system: 'ds-hacks',
+            border: 'neostation/ds-wide',
+          ),
+        ),
+        closeTo(8 / 3, .02),
+      );
+      expect(
+        await RetroArchVisualSession.previewBorderGeometry(
+          system: 'ds-hacks',
+          coreFilename: 'desmume_libretro.so',
+        ),
+        (aspect: 8 / 3, nativeHeight: 192),
+      );
+      expect(await desmume('hybrid/top'), isNot(contains('input_overlay =')));
       expect(aspect(await modernDs(1)), closeTo(8 / 3, .02));
       expect(await modernDs(2), isNot(contains('input_overlay =')));
       expect(

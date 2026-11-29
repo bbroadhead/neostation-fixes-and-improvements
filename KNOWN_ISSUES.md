@@ -28,3 +28,9 @@ The 3DS alternatives from the Retro808 archives passed stacked Citra viewport ge
 ## Web artwork provider
 
 Heronite's DuckDuckGo results request returned a challenge from the Steam Deck during the November 27 investigation. The fallback providers use HTML parsers with no stable API contract. From the Web remains pending provider approval. See [development progress](DEVELOPMENT_PROGRESS.md).
+
+## SteamOS 2155 follow-up
+
+- RetroArch 1.22.2 skips achievement initialization for subsystem content. The bsnes-jg BS-X launch can load BIOS and game together. Direct Boot reaches the normal achievement initialization path, with per-title playability and authenticated achievement recognition still to verify. [RetroArch issue](https://github.com/libretro/RetroArch/issues/19160)
+- DeSmuME fixed stacked and side-by-side geometry is recognized. Split bezels need a matching transparent hinge gap. There is no bundled DeSmuME single-screen or hybrid bezel.
+- The ROM downloader's queue is serial. General archive extraction, dependent CUE/BIN tracks, authenticated repositories, and a remote RetroAchievements entry-to-hash catalog remain open. The installed-library compatibility labels use local verified evidence.

@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:neostation/models/retroarch_config_model.dart';
@@ -72,6 +73,40 @@ class RetroArchConfigService {
         (exePath.contains(_retroArchFlatpakId) || exePath.contains('flatpak'));
 
     return looksFlatpak ? [flatpakCfg, xdgCfg] : [xdgCfg, flatpakCfg];
+  }
+
+  /// Reads the config for the resolved native executable or Flatpak wrapper.
+  Future<RetroArchConfig?> findLinuxConfigForExecutable(
+    String executable,
+  ) async {
+    final wrapper = File(executable);
+    var flatpak = executable.contains(_retroArchFlatpakId);
+    if (!flatpak && await wrapper.exists() && await wrapper.length() < 65536) {
+      final contents = await wrapper
+          .openRead()
+          .transform(const Utf8Decoder(allowMalformed: true))
+          .join();
+      flatpak =
+          contents.startsWith('#!') &&
+          RegExp(
+            r'^(?:exec\s+)?(?:/usr/bin/)?flatpak\s+run\s+org\.libretro\.RetroArch\b',
+            multiLine: true,
+          ).hasMatch(contents);
+    }
+    final configured = linuxConfigCandidates(
+      exePath: flatpak ? _retroArchFlatpakId : executable,
+    );
+    // A native executable can use portable configuration alongside the binary.
+    final candidates = flatpak
+        ? [configured.first]
+        : [
+            path.join(path.dirname(executable), 'retroarch.cfg'),
+            configured.first,
+          ];
+    for (final candidate in candidates) {
+      if (await File(candidate).exists()) return parseConfig(candidate);
+    }
+    return null;
   }
 
   /// Attempts to locate the `retroarch.cfg` file on Android by checking

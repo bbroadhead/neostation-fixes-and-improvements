@@ -1,4 +1,4 @@
-import '../../collections_screen/ra_incompatible_games_screen.dart';
+import '../../rom_downloader_screen/rom_downloader_screen.dart';
 
 import 'dart:io';
 import 'dart:async';
@@ -507,8 +507,8 @@ class MySystems extends StatelessWidget {
             MaterialPageRoute(builder: (context) => targetScreen),
           );
         }
-      } else if (systemInfo.folderName == raCompatibilityHomeFolder) {
-        if (context.mounted) await openRaCompatibilityReview(context);
+      } else if (systemInfo.folderName == romDownloaderHomeFolder) {
+        if (context.mounted) await openRomDownloader(context);
       } else if (systemInfo.folderName == SystemFolderNames.search) {
         if (context.mounted) await openSearch(context);
       } else if (systemInfo.folderName == SystemFolderNames.collections) {
