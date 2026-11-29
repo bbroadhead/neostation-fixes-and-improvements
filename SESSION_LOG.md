@@ -88,3 +88,7 @@ Copied all 47 images from Downloads into system folders, registered 34 across 22
 ## 2026-11-28 Game Boy Hacks and shared bezels
 
 The shared home list puts Game Boy Hacks immediately after Game Boy whenever both cards are visible. The rest of the list follows the existing sort. Hacks systems discover their own bezel files first and then their parent’s local files, with one entry per matching ID. The picker and RetroArch session use the same discovery path. Source `66fcf87`. Static analysis and 43 focused home, bezel, and launch tests passed.
+
+## 2026-11-28 launch, archive browser and Satellaview
+
+Reviewed the installed 2154 AppImage, prior sessions and cached systems before changes. Preserved the newer local definitions. Fixed raw nullable emulator lookups and resolved child launch data from parent definitions. Added the Linux ROM Downloader, moved the compatibility review to Settings → General and added DeSmuME geometry for DS and DS Hacks. Created and verified the Dolphin saves shortcut. Installed the locally compiled bsnes-jg core and reused the supplied BIOS already in its active system directory. Verified isolated Desktop Mode launch and import components. Promoted 2155 after packaged runtime checks. Source `cbf424e`. See [build history](BUILD_HISTORY.md) and [detailed report](docs/STEAMOS_2155.md) for remaining limits.

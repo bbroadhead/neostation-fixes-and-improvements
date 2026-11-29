@@ -139,3 +139,7 @@ still has achievements and Hardcore Mode enabled.
 - Physical Steam Deck controller navigation in Gaming Mode, the full
   per-system hardware matrix, and end-to-end live downloads and artwork
   scraping were outside the runtime checks.
+- The installed 2154-path Steam alias was also launched against an isolated
+  copied library. Keyboard navigation opened the downloader, searched
+  cached Panasonic 3DO metadata and showed the matching entry and the
+  configured microSD destination. The Back button restored Home.

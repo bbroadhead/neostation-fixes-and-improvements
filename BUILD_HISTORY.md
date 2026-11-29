@@ -122,3 +122,10 @@ Build 2152 is archived under `/home/deck/Documents/neostation/neostation-archive
 ## Build 2154 hacks bezels
 
 `/home/deck/Documents/neostation/neostation-linux-x86_64-0.16.1+2154-steamos-hacks-bezels.AppImage` uses `66fcf87acf47a50cd5d3d1bbf7329017fc8c1eb1`, built with Flutter 3.47.9 and `LIBRETRO_ARTWORK=true`. SHA-256 `4116b2268bd89e135b4498ee393e8f2fdec882b2fbc2d2382889107f949ddfdc`. Static analysis and 43 focused tests passed. The staged AppImage reached the Desktop Mode home screen, with 1,413 ROMs retained and SQLite integrity verified in an isolated library. Build 2153 is archived. Desktop startup through the exact existing Steam shortcut path also passed.
+
+## 2155 — SteamOS launch and downloader
+
+- Source `cbf424e` on `feature/steamos-stable-2145-refinements`. Runtime source was built from the checked-out changes at `bae3bb7` and compared byte-for-byte with the committed library files. The build used Linux x86_64 Flutter release mode with `LIBRETRO_ARTWORK=true`, the cached SQLite asset and the existing 2154 AppImage runtime.
+- Installed as `neostation-linux-x86_64-0.16.1+2155-steamos-launch-and-downloader.AppImage` in `~/Documents/neostation/`. SHA-256 `14d5d50f1da05b547ea7db32d497f9ee71109d44307428e439dbb598f1a38e91`.
+- Preserved the existing Steam target and earlier alias. Archived the untouched 2154 binary and checksum in `neostation-archive/`.
+- Clean analysis, 164 focused Flutter and 479 pure Dart tests passed. The broad offline Flutter run passed 4,199 tests and had one test-home fixture failure. That test passed in the focused rerun. The isolated packaged starts retained 1,168 ROM rows and passed SQLite quick checks. Grandia, standard and hacked DS game handoffs and BS-X argument order passed. The packaged downloader opened from the preserved shortcut and located a cached 3DO entry through search. See [the detailed report](docs/STEAMOS_2155.md).
