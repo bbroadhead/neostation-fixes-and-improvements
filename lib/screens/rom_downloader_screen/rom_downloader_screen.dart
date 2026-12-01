@@ -14,6 +14,8 @@ import '../../models/database_game_model.dart';
 import '../../models/ra_compatibility.dart';
 import '../../models/system_family.dart';
 import '../../models/system_model.dart';
+import '../../models/my_systems.dart';
+import '../systems_screen/my_systems_section/system_card.dart';
 import '../../providers/sqlite_config_provider.dart';
 import '../../providers/sqlite_database_provider.dart';
 import '../../repositories/config_repository.dart';
@@ -256,6 +258,12 @@ class _RomDownloaderScreenState extends State<RomDownloaderScreen> {
   String? _status;
   bool _busy = false;
   bool _manage = false;
+  String? _repositorySystem;
+  List<String> _repositorySystems = [];
+  bool get _repositoryGrid => _manage && _repositorySystem == null;
+  int get _gridCount =>
+      _repositoryGrid ? _repositorySystems.length : _cards.length;
+  double get _gridCardHeight => _repositoryGrid ? 220 : _cardHeight;
   bool _reverse = false;
   int _filter = 0;
   int _focus = 0;
@@ -294,7 +302,10 @@ class _RomDownloaderScreenState extends State<RomDownloaderScreen> {
       onNavigateRight: () => _move(1),
       onFavorite: () {
         final index = _focus - _rows.length;
-        if (_prefs != null && index >= 0 && index < _cards.length) {
+        if (index < 0 || index >= _gridCount) return;
+        if (_repositoryGrid) {
+          _openRepositorySystem(_repositorySystems[index]);
+        } else {
           _toggleWishlist(_cards[index]);
         }
       },
@@ -303,8 +314,14 @@ class _RomDownloaderScreenState extends State<RomDownloaderScreen> {
       onSelectItem: () {
         if (_focus < _actions.length) {
           _actions[_focus]?.call();
-        } else if (_focus - _rows.length < _cards.length) {
-          _toggleSelection(_cards[_focus - _rows.length]);
+        } else {
+          final index = _focus - _rows.length;
+          if (index >= _gridCount) return;
+          if (_repositoryGrid) {
+            _openRepositorySystem(_repositorySystems[index]);
+          } else {
+            _toggleSelection(_cards[index]);
+          }
         }
       },
       isTextFieldFocused: () => _searchFocus.hasFocus || _urlFocus.hasFocus,
@@ -384,7 +401,9 @@ class _RomDownloaderScreenState extends State<RomDownloaderScreen> {
   }
 
   void _back() {
-    if (_manage || (_showQueue && !widget.showQueue)) {
+    if (_manage && _repositorySystem != null) {
+      _returnToRepositoryGrid();
+    } else if (_manage || (_showQueue && !widget.showQueue)) {
       setState(() {
         _manage = false;
         _showQueue = false;
@@ -699,18 +718,19 @@ class _RomDownloaderScreenState extends State<RomDownloaderScreen> {
   }
 
   void _move(int delta) {
-    final count = _rows.length + _cards.length;
+    final count = _rows.length + _gridCount;
     if (count == 0) return;
     setState(() => _focus = (_focus + delta).clamp(0, count - 1));
     if (!_scroll.hasClients) return;
     final inToolbar = _focus < _rows.length;
     final toolbarExtent =
         (_rows.length / _toolbarColumns).ceil() * _toolbarHeight;
-    final height = inToolbar ? _toolbarHeight : _cardHeight;
+    final height = inToolbar ? _toolbarHeight : _gridCardHeight;
     final offset = inToolbar
         ? (_focus ~/ _toolbarColumns) * _toolbarHeight
         : toolbarExtent +
-              ((_focus - _rows.length) ~/ _columns) * (_cardHeight + 10);
+              8 +
+              ((_focus - _rows.length) ~/ _columns) * (_gridCardHeight + 10);
     final viewport = _scroll.position.viewportDimension;
     final visibleOffset = offset < _scroll.offset
         ? offset
@@ -723,6 +743,7 @@ class _RomDownloaderScreenState extends State<RomDownloaderScreen> {
   void _switchView() {
     setState(() {
       _manage = !_manage;
+      _repositorySystem = null;
       _focus = 0;
     });
     if (_scroll.hasClients) _scroll.jumpTo(0);
@@ -733,8 +754,6 @@ class _RomDownloaderScreenState extends State<RomDownloaderScreen> {
     VoidCallback? action, {
     String? detail,
     IconData? icon,
-    Widget? leading,
-    bool heading = false,
     double? progress,
     Key? key,
   }) {
@@ -752,10 +771,9 @@ class _RomDownloaderScreenState extends State<RomDownloaderScreen> {
           maxLines: 1,
           overflow: TextOverflow.ellipsis,
           style: TextStyle(
-            color: action == null && !heading
+            color: action == null
                 ? foreground.withValues(alpha: 0.6)
                 : foreground,
-            fontWeight: heading ? FontWeight.w600 : null,
           ),
         ),
 
@@ -767,7 +785,7 @@ class _RomDownloaderScreenState extends State<RomDownloaderScreen> {
                 overflow: TextOverflow.ellipsis,
                 style: TextStyle(color: foreground),
               ),
-        leading: leading ?? (icon == null ? null : Icon(icon)),
+        leading: icon == null ? null : Icon(icon),
         trailing: progress == null
             ? null
             : SizedBox(
@@ -816,28 +834,47 @@ class _RomDownloaderScreenState extends State<RomDownloaderScreen> {
     );
   }
 
-  Widget _systemLogo(SystemModel? system) {
-    const fallback = Icon(Icons.gamepad_outlined);
-    if (system == null) return fallback;
-    final id = system.primaryFolderName;
-    final parent = parentSystemId(id);
-    final color = Theme.of(context).colorScheme.onSurface;
-    Widget logo(String folder, ImageErrorWidgetBuilder onError) => Image.asset(
-      'assets/images/logos/$folder.webp',
-      width: 64,
-      height: 27,
-      fit: BoxFit.contain,
-      color: color,
-      errorBuilder: onError,
-    );
-    return logo(
-      id,
-      (_, _, _) =>
-          id == parent ? fallback : logo(parent, (_, _, _) => fallback),
+  String _repositoryName(String system) =>
+      _model(system)?.realName ?? _label(AppLocale.romRepositoryUnmapped);
+
+  Widget _repositoryCard(int index) {
+    final system = _repositorySystems[index];
+    final model = _model(system);
+    void open() => _openRepositorySystem(system);
+    return SystemCard(
+      key: ValueKey(system),
+      info: model == null
+          ? SystemInfo(title: _repositoryName(system), folderName: system)
+          : SystemInfo.fromSystemModel(model),
+      isSelected: _focus == _rows.length + index,
+      onTap: open,
+      onLongPress: open,
+      artworkInset: 8,
     );
   }
 
-  void _sourceRows() {
+  void _openRepositorySystem(String system) {
+    setState(() {
+      _repositorySystem = system;
+      _focus = 0;
+    });
+    if (_scroll.hasClients) _scroll.jumpTo(0);
+  }
+
+  void _returnToRepositoryGrid() {
+    final system = _repositorySystem;
+    setState(() {
+      _repositorySystem = null;
+      _focus = 0;
+    });
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || !_repositoryGrid || _repositorySystem != null) return;
+      final index = _repositorySystems.indexOf(system ?? '');
+      if (index >= 0) _move(_rows.length + index);
+    });
+  }
+
+  void _repositoryToolbar() {
     _input(_url, _urlFocus, _label(AppLocale.romRepositoryUrl));
     final directory = ArchiveRomRepository.mixedDirectory(_url.text);
     final id = directory == null
@@ -880,96 +917,83 @@ class _RomDownloaderScreenState extends State<RomDownloaderScreen> {
             },
       icon: Icons.add,
     );
+  }
+
+  void _sourceRows(String system) {
     _groupStart = _rows.length;
-    final groups = <String, List<_Source>>{};
-    for (final source in _sources) {
-      groups.putIfAbsent(source.system, () => []).add(source);
-    }
-    final groupsByName = groups.entries.toList()
-      ..sort(
-        (a, b) => (_model(a.key)?.realName ?? a.key).compareTo(
-          _model(b.key)?.realName ?? b.key,
-        ),
-      );
-    for (final entry in groupsByName) {
+    for (final source in _sources.where((source) => source.system == system)) {
       final start = _rows.length;
-      final system = _model(entry.key);
+      final index = _sources.indexOf(source);
+      final mapping =
+          _model(source.system)?.realName ??
+          _label(AppLocale.romRepositoryUnmapped);
+      final count = _fileCounts[(source.item, source.directory)];
       _row(
-        system?.realName ?? _label(AppLocale.romRepositoryUnmapped),
-        null,
-        leading: _systemLogo(system),
-        heading: true,
+        _sourceUri(source).toString(),
+        _busy || !source.enabled ? null : () => _refresh([source]),
+        detail:
+            _errors[source.item] ??
+            (count == null ? _label(AppLocale.refresh) : '$count'),
+        icon: Icons.refresh,
       );
-      for (final source in entry.value) {
-        final index = _sources.indexOf(source);
-        final mapping =
-            _model(source.system)?.realName ??
-            _label(AppLocale.romRepositoryUnmapped);
-        final count = _fileCounts[(source.item, source.directory)];
+      if (source.item != ArchiveRomRepository.mixedItem) {
         _row(
-          _sourceUri(source).toString(),
-          _busy || !source.enabled ? null : () => _refresh([source]),
-          detail:
-              _errors[source.item] ??
-              (count == null ? _label(AppLocale.refresh) : '$count'),
-          icon: Icons.refresh,
-        );
-        if (source.item != ArchiveRomRepository.mixedItem) {
-          _row(
-            mapping,
-            _busy || _systems.isEmpty
-                ? null
-                : () {
-                    final next =
-                        (_systems.indexWhere(
-                              (system) => system.folderName == source.system,
-                            ) +
-                            1) %
-                        _systems.length;
-                    setState(
-                      () => _sources[index] = (
-                        item: source.item,
-                        directory: source.directory,
-                        system: _systems[next].folderName,
-                        enabled: source.enabled,
-                      ),
-                    );
-                    _saveSources();
-                    if (!_categories.contains(_system)) {
-                      _chooseSystem(_categories.firstOrNull);
-                    }
-                  },
-            icon: Icons.gamepad_outlined,
-          );
-        }
-        _row(
-          _label(source.enabled ? AppLocale.enabled : AppLocale.disabled),
-          _busy
+          mapping,
+          _busy || _systems.isEmpty
               ? null
               : () {
+                  final next =
+                      (_systems.indexWhere(
+                            (system) => system.folderName == source.system,
+                          ) +
+                          1) %
+                      _systems.length;
                   setState(
                     () => _sources[index] = (
                       item: source.item,
                       directory: source.directory,
-                      system: source.system,
-                      enabled: !source.enabled,
+                      system: _systems[next].folderName,
+                      enabled: source.enabled,
                     ),
                   );
                   _saveSources();
+                  if (!_sources.any((entry) => entry.system == system)) {
+                    _returnToRepositoryGrid();
+                  }
                   if (!_categories.contains(_system)) {
                     _chooseSystem(_categories.firstOrNull);
-                  } else if (source.system == _system) {
-                    _refresh([source], cached: true);
                   }
                 },
-          icon: source.enabled ? Icons.toggle_on : Icons.toggle_off,
-        );
-        _row(
-          _label(AppLocale.romRepositoryRemove),
-          _busy ? null : () => _removeSource(source),
-          icon: Icons.remove_circle_outline,
+          icon: Icons.gamepad_outlined,
         );
       }
+      _row(
+        _label(source.enabled ? AppLocale.enabled : AppLocale.disabled),
+        _busy
+            ? null
+            : () {
+                setState(
+                  () => _sources[index] = (
+                    item: source.item,
+                    directory: source.directory,
+                    system: source.system,
+                    enabled: !source.enabled,
+                  ),
+                );
+                _saveSources();
+                if (!_categories.contains(_system)) {
+                  _chooseSystem(_categories.firstOrNull);
+                } else if (source.system == _system) {
+                  _refresh([source], cached: true);
+                }
+              },
+        icon: source.enabled ? Icons.toggle_on : Icons.toggle_off,
+      );
+      _row(
+        _label(AppLocale.romRepositoryRemove),
+        _busy ? null : () => _removeSource(source),
+        icon: Icons.remove_circle_outline,
+      );
       _rowGroups.add((start, _rows.length));
     }
   }
@@ -990,6 +1014,10 @@ class _RomDownloaderScreenState extends State<RomDownloaderScreen> {
         _sources.remove(source);
         _focus = 0;
       });
+      if (_repositorySystem == source.system &&
+          !_sources.any((entry) => entry.system == source.system)) {
+        _returnToRepositoryGrid();
+      }
       await _saveSources();
       if (mounted && !_categories.contains(_system)) {
         await _chooseSystem(_categories.firstOrNull);
@@ -1324,8 +1352,14 @@ class _RomDownloaderScreenState extends State<RomDownloaderScreen> {
     if (_prefs != null) {
       if (_showQueue) {
         _queueRows();
+      } else if (_repositoryGrid) {
+        _repositorySystems =
+            _sources.map((source) => source.system).toSet().toList()..sort(
+              (a, b) => _repositoryName(a).compareTo(_repositoryName(b)),
+            );
+        _repositoryToolbar();
       } else if (_manage) {
-        _sourceRows();
+        _sourceRows(_repositorySystem!);
       } else {
         _row(
           _label(AppLocale.romRepositories),
@@ -1336,19 +1370,21 @@ class _RomDownloaderScreenState extends State<RomDownloaderScreen> {
       }
     }
     if (_rows.isNotEmpty) {
-      _focus = _focus.clamp(0, _rows.length + _cards.length - 1);
+      _focus = _focus.clamp(0, _rows.length + _gridCount - 1);
     }
     return Scaffold(
       appBar: AppBar(
         automaticallyImplyLeading: false,
         title: Text(
-          _label(
-            _showQueue
-                ? AppLocale.romDownloadQueue
-                : _manage
-                ? AppLocale.romRepositories
-                : AppLocale.romDownloader,
-          ),
+          _repositorySystem != null
+              ? _repositoryName(_repositorySystem!)
+              : _label(
+                  _showQueue
+                      ? AppLocale.romDownloadQueue
+                      : _manage
+                      ? AppLocale.romRepositories
+                      : AppLocale.romDownloader,
+                ),
         ),
       ),
       body: Column(
@@ -1373,7 +1409,7 @@ class _RomDownloaderScreenState extends State<RomDownloaderScreen> {
                 return CustomScrollView(
                   controller: _scroll,
                   slivers: [
-                    if (_manage || _showQueue)
+                    if ((_manage && !_repositoryGrid) || _showQueue)
                       SliverPadding(
                         padding: EdgeInsets.symmetric(
                           horizontal: constraints.maxWidth > 960
@@ -1434,19 +1470,21 @@ class _RomDownloaderScreenState extends State<RomDownloaderScreen> {
                           ),
                         ),
                       ),
-                    if (_cards.isNotEmpty)
+                    if (_gridCount > 0)
                       SliverPadding(
                         padding: const EdgeInsets.fromLTRB(14, 8, 14, 14),
                         sliver: SliverGrid.builder(
                           gridDelegate:
                               SliverGridDelegateWithFixedCrossAxisCount(
                                 crossAxisCount: _columns,
-                                mainAxisExtent: _cardHeight,
+                                mainAxisExtent: _gridCardHeight,
                                 mainAxisSpacing: 10,
                                 crossAxisSpacing: 10,
                               ),
-                          itemCount: _cards.length,
-                          itemBuilder: (_, index) => _card(index),
+                          itemCount: _gridCount,
+                          itemBuilder: (_, index) => _repositoryGrid
+                              ? _repositoryCard(index)
+                              : _card(index),
                         ),
                       ),
                   ],
