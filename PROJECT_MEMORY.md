@@ -39,3 +39,13 @@ The downloader uses RetroAchievements box art where the catalogue and
 connected account supply it. Nine local DS variants support stacked
 zero-gap, side-by-side, and single-screen layouts. See
 [build history](BUILD_HISTORY.md) and [local bezel layouts](docs/HANDHELD_BEZELS.md).
+
+November 30 downloader follow-up. The downloader uses a shared, single-transfer
+queue with targeted imports, pause and resume, cancellation, retries and status
+in the Home header. Internet Archive metadata verified 40 folders and 12,185
+original files in RetroAchievementsSets. The built-in mappings cover 39 folders.
+Nintendo DS and DSi have independent source controls inside the Nintendo DS card.
+Elektor TV Games Computer has no bundled NeoStation system. Stored-file SHA-1
+and MD5 drive the ownership badge. Search uses the Home X action and focuses the
+name input. Game deletion previews physical paths, protects shared disc files
+and clears the matching library path after filesystem deletion.

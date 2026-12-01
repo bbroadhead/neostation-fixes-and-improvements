@@ -102,3 +102,30 @@ catalogue entries for artwork and kept hash verification separate. Defaulted
 downloads to the system folder under Documents/Roms while retaining the
 configured alternate destinations. Registered nine local DS artwork
 variants with unchanged native core settings. See [local bezel layouts](docs/HANDHELD_BEZELS.md).
+
+## November 30, 2026
+
+Verified the build 2156 AppImage and its source history before starting. The
+worktree’s existing untracked audit, reports, and tool cache stayed in place.
+Internet Archive returned full metadata for RetroAchievementsSets and the 15
+standalone items. The mixed item contains 40 system folders and 12,185 original
+files. The 39 mapped folders include separate Nintendo DS and DSi sources.
+
+The background download manager serializes publication and targeted imports,
+keeps interrupted jobs paused for authorization after restart, and removes
+temporary files on cancel. A scanner regression fixture verifies that
+partially assembled playlists and discs stay out of the library even with
+hidden files enabled. Ownership uses stored-file SHA-1 and MD5 with a
+file-stat cache. Deletion verifies the confirmed paths, keeps shared disc
+files, and removes the matching SQLite row after filesystem deletion.
+
+Static analysis and formatting passed. The full offline Flutter run reported
+4,209 passes, one skip, and a directory-picker fixture failure caused by the
+container’s empty home directory. The picker passed with fixture directories.
+The final focused pass covered 24 tests, including the new staging regression.
+All 479 pure Dart tests passed through the package test runner. A disposable
+microSD fixture verified physical M3U, CUE, CHD and BIN deletion while retaining
+the shared track, save and save state. The final packaged Desktop Mode smoke
+and exact shortcut launch passed. Gaming Mode, physical touch, the Steam
+keyboard overlay and live end-to-end Archive transfers remain unverified.
+See [build history](BUILD_HISTORY.md) for deployment and checksum.

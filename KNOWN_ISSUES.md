@@ -34,3 +34,9 @@ Heronite's DuckDuckGo results request returned a challenge from the Steam Deck d
 - RetroArch 1.22.2 skips achievement initialization for subsystem content. The bsnes-jg BS-X launch can load BIOS and game together. Direct Boot reaches the normal achievement initialization path, with per-title playability and authenticated achievement recognition still to verify. [RetroArch issue](https://github.com/libretro/RetroArch/issues/19160)
 - DeSmuME fixed stacked and side-by-side geometry is recognized. Split bezels need a matching transparent hinge gap. There is no bundled DeSmuME single-screen or hybrid bezel.
 - The ROM downloader's queue is serial. General archive extraction, dependent CUE/BIN tracks, authenticated repositories, and a remote RetroAchievements entry-to-hash catalog remain open. The installed-library compatibility labels use local verified evidence.
+
+## Downloader and physical deletion
+
+- Elektor TV Games Computer has no bundled system mapping. DS and DSi share the Nintendo DS system and keep distinct repository toggles.
+- Ownership currently uses exact SHA-1 and MD5 values of the files stored by Internet Archive. Playlists, extracted ROMs with only a remote ZIP checksum, and entries with absent compatible hashes stay unconfirmed.
+- Desktop deletion traverses M3U, CUE, GDI and CCD descriptors. Android SAF deletion covers the explicitly selected file. The deletion service passed a disposable multi-file fixture on the mounted microSD. Physical touchscreen, Gaming Mode, Steam’s on-screen keyboard, and the full microSD UI path still need a hardware pass.

@@ -146,3 +146,26 @@ Build 2152 is archived under `/home/deck/Documents/neostation/neostation-archive
   the focus state and RetroAchievements icon on a selected card. A separate
   packaged DeSmuME launch rendered the local NDS Night zero-gap artwork.
   The cover lookup uses the connected account's game-summary API.
+
+## 2157 SteamOS background downloads
+
+Build 2157 uses source commit `62a976e030b90daec169b7ba596d5ef3ea0251e1`
+on `feature/steamos-stable-2145-refinements`, Flutter 3.47.9 and
+`LIBRETRO_ARTWORK=true`. Linux release compilation, dependency resolution,
+bundle extraction and DS bezel asset comparison passed.
+
+The installed AppImage is
+`~/Documents/neostation/neostation-linux-x86_64-0.16.1+2157-steamos-background-downloads.AppImage`.
+Its SHA-256 is
+`cab4752a95b5ffeecff8a178685ea96f8799f8c33441647e6ebce0e2d6775c52`.
+The untouched 2156 binary and checksum are in `neostation-archive/`.
+Compatibility links preserve the former 2156 path and the Steam shortcut’s
+2154 target. A separate Desktop Mode startup through the exact Steam target
+passed after promotion.
+
+The packaged smoke test used a virtual Xbox controller through Linux joydev at
+1280 × 800. It verified X and focused search input, Back and focus restoration,
+the system logos, repository toggle and removal, and preservation of the
+disposable ROM when its source was removed. The isolated and live SQLite
+integrity checks both reported 1,168 ROM rows. User profiles and private
+working-tree artifacts stayed outside the commits.

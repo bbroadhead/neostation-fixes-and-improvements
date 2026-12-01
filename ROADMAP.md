@@ -17,7 +17,7 @@ The latest session puts Visual Profiles first and requires testing and committin
 
 ## SteamOS downloader follow-up
 
-- Extend the queue with a configurable bounded transfer pool and preserve targeted imports in order.
+- The application-level queue uses one concurrent transfer and imports into the affected system. Restored jobs pause until the user authorizes and retries them.
 - Add safe ZIP/7z extraction where the selected emulator needs extracted content, and grouped CUE/BIN track imports.
-- Verify repository entries against an official RetroAchievements game/hash catalogue when explicit mappings exist. Keep catalogue evidence separate from archive file digests.
+- Stored-file SHA-1 and MD5 mark exact owned artifacts. Add ownership for verified extracted members or compatible RetroAchievements hashes when a source publishes them. Verify the payloads of all referenced discs before marking a playlist owned.
 - Validate the downloader and DeSmuME bezel flow with Steam Deck controller input in Gaming Mode. Test live achievements for direct-boot Satellaview titles where the ROM can boot independently.
