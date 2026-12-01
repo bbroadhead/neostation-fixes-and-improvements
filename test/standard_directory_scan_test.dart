@@ -2,6 +2,7 @@ import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:neostation/data/datasources/sqlite_database_service.dart';
+import 'package:neostation/utils/rom_folder_path.dart';
 import 'package:path/path.dart' as path;
 
 void main() {
@@ -47,6 +48,30 @@ void main() {
 
     expect(entries, isEmpty);
   });
+
+  test(
+    'incomplete download groups are skipped even with hidden files enabled',
+    () async {
+      final staging = await Directory(
+        path.join(
+          root.path,
+          romDownloadStagingDirectoryName,
+          'fixture.playlist',
+        ),
+      ).create(recursive: true);
+      await File(path.join(staging.path, 'Fixture.m3u'))
+          .writeAsString('Disc.chd');
+      await File(path.join(staging.path, 'Disc.chd')).writeAsBytes([1]);
+      await File(path.join(root.path, 'Published.chd')).writeAsBytes([2]);
+      final entries = await SqliteDatabaseService.scanStandardPath(
+        root.path,
+        {'m3u', 'chd'},
+        true,
+        ignoreHiddenFiles: false,
+      );
+      expect(entries.map((entry) => entry.filename), ['Published.chd']);
+    },
+  );
 
   test('hidden directory bundles obey the hidden-file setting', () async {
     final hidden = Directory(path.join(root.path, '.Hidden.app'));

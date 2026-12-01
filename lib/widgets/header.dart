@@ -1,3 +1,5 @@
+import '../services/rom_download_manager.dart';
+
 import 'package:flutter/material.dart';
 import 'package:battery_plus/battery_plus.dart';
 import 'package:flutter_svg/flutter_svg.dart';
@@ -33,12 +35,16 @@ class Header extends StatefulWidget {
 
   /// Touch search entry shown on the Systems tab. Null hides it.
   final VoidCallback? onSearch;
+  final VoidCallback? onDownloads;
+  final int? homeActionFocus;
 
   const Header({
     super.key,
     required this.selectedTabIndex,
     required this.onTabSelected,
     this.onSearch,
+    this.onDownloads,
+    this.homeActionFocus,
   });
 
   @override
@@ -316,12 +322,12 @@ class HeaderState extends State<Header> {
                             SfxService().playNavSound();
                             widget.onSearch?.call();
                           },
-                          backgroundColor: Theme.of(context)
-                              .colorScheme
-                              .tertiaryFixed,
-                          textColor: Theme.of(context)
-                              .colorScheme
-                              .onTertiaryFixed,
+                          backgroundColor: widget.homeActionFocus == 0
+                              ? Theme.of(context).colorScheme.primary
+                              : Theme.of(context).colorScheme.tertiaryFixed,
+                          textColor: widget.homeActionFocus == 0
+                              ? Theme.of(context).colorScheme.onPrimary
+                              : Theme.of(context).colorScheme.onTertiaryFixed,
                         ),
                       ),
                     ),
@@ -487,6 +493,43 @@ class HeaderState extends State<Header> {
                             child: Row(
                               mainAxisSize: MainAxisSize.min,
                               children: [
+                                if (widget.onDownloads != null)
+                                  SizedBox(
+                                    width: 26.r,
+                                    height: 24.r,
+                                    child: ListenableBuilder(
+                                      listenable: RomDownloadManager.instance,
+                                      builder: (context, _) {
+                                        final manager =
+                                            RomDownloadManager.instance;
+                                        if (manager.pendingCount == 0) {
+                                          return const SizedBox.shrink();
+                                        }
+                                        final colors = Theme.of(context)
+                                            .colorScheme;
+                                        final selected =
+                                            widget.homeActionFocus == 1;
+                                        return IconButton(
+                                          padding: EdgeInsets.zero,
+                                          tooltip:
+                                              '${AppLocale.romDownloadQueue.getString(context)} (${manager.pendingCount})',
+                                          onPressed: widget.onDownloads,
+                                          icon: Icon(
+                                            Icons.downloading,
+                                            size: 16.r,
+                                          ),
+                                          style: IconButton.styleFrom(
+                                            backgroundColor: selected
+                                                ? colors.primary
+                                                : null,
+                                            foregroundColor: selected
+                                                ? colors.onPrimary
+                                                : colors.onSurface,
+                                          ),
+                                        );
+                                      },
+                                    ),
+                                  ),
                                 const NotificationBell(),
                                 SizedBox(width: 10.r),
                                 Text(

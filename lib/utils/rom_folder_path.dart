@@ -2,6 +2,9 @@
 /// configuration that stores them, and their names as shown to the user.
 library;
 
+/// Reserved for incomplete Archive transfers on the destination filesystem.
+const romDownloadStagingDirectoryName = '.neostation-downloads';
+
 /// The XDG document portal's FUSE mount, e.g.
 /// `/run/user/1000/doc/d4efb740/roms`.
 ///

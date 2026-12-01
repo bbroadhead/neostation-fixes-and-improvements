@@ -2919,18 +2919,34 @@ class SqliteService {
   }
 
   /// Permanently deletes a single game and its metadata from the database.
-  static Future<void> deleteGame(String appSystemId, String filename) async {
+  static Future<void> deleteGame(
+    String appSystemId,
+    String filename, {
+    String? romPath,
+  }) async {
     final db = await instance.database;
-    await db.delete(
-      'user_screenscraper_metadata',
-      where: 'app_system_id = ? AND filename = ?',
-      whereArgs: [appSystemId, filename],
-    );
-    await db.delete(
-      'user_roms',
-      where: 'app_system_id = ? AND filename = ?',
-      whereArgs: [appSystemId, filename],
-    );
+    await db.transaction((txn) async {
+      await txn.delete(
+        'user_roms',
+        where:
+            'app_system_id = ? AND filename = ?${romPath == null ? '' : ' AND rom_path = ?'}',
+        whereArgs: [appSystemId, filename, ?romPath],
+      );
+      final remaining = await txn.query(
+        'user_roms',
+        columns: ['filename'],
+        where: 'app_system_id = ? AND filename = ?',
+        whereArgs: [appSystemId, filename],
+        limit: 1,
+      );
+      if (remaining.isEmpty) {
+        await txn.delete(
+          'user_screenscraper_metadata',
+          where: 'app_system_id = ? AND filename = ?',
+          whereArgs: [appSystemId, filename],
+        );
+      }
+    });
   }
 
   static Future<void> saveUserConfig({

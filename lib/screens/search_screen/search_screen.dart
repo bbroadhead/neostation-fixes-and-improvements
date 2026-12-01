@@ -59,6 +59,7 @@ import 'package:neostation/screens/game_screen/my_games_list.dart';
 Future<void> openSearch(
   BuildContext context, {
   String? systemFolder,
+  bool focusInput = false,
   bool Function(DatabaseGameModel picked)? showInPlace,
 }) async {
   GamepadNavigationManager.deactivateAll();
@@ -68,8 +69,10 @@ Future<void> openSearch(
         opaque: false,
         barrierColor: Colors.transparent,
         transitionDuration: const Duration(milliseconds: 180),
-        pageBuilder: (_, _, _) =>
-            SearchScreen(initialSystemFolder: systemFolder),
+        pageBuilder: (_, _, _) => SearchScreen(
+          initialSystemFolder: systemFolder,
+          focusInput: focusInput,
+        ),
         transitionsBuilder: (_, animation, _, child) =>
             FadeTransition(opacity: animation, child: child),
       ),
@@ -109,7 +112,11 @@ Future<void> openSearch(
 /// Go-to-game or
 /// launching it through the standard [launchGameWithDialog] flow.
 class SearchScreen extends StatefulWidget {
-  const SearchScreen({super.key, this.initialSystemFolder});
+  const SearchScreen({
+    super.key,
+    this.initialSystemFolder,
+    this.focusInput = false,
+  });
 
   /// Folder name of the system the search was opened from, which pre-selects
   /// that system in the platform filter (and opens the filter row so the chip
@@ -117,6 +124,7 @@ class SearchScreen extends StatefulWidget {
   /// library-wide search, as the Search card does. A folder no game belongs to
   /// (All Games, Favorites, Collections) is ignored.
   final String? initialSystemFolder;
+  final bool focusInput;
 
   @override
   State<SearchScreen> createState() => _SearchScreenState();
@@ -289,6 +297,8 @@ class _SearchScreenState extends State<SearchScreen> {
     );
 
     WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      if (widget.focusInput) _nameFocus.requestFocus();
       _gamepadNav.initialize();
       GamepadNavigationManager.pushLayer(
         'search_screen',
@@ -1627,6 +1637,7 @@ class _SearchScreenState extends State<SearchScreen> {
             label: AppLocale.back.getString(context),
             backgroundColor: scheme.tertiary,
             textColor: scheme.onTertiary,
+            onTap: _goBack,
           ),
         ],
       ),

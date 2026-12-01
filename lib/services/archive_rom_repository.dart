@@ -6,6 +6,7 @@ import 'package:crypto/crypto.dart';
 import 'package:path/path.dart' as p;
 
 import '../models/system_model.dart';
+import '../utils/rom_folder_path.dart';
 
 class ArchiveRomFile {
   const ArchiveRomFile({
@@ -60,6 +61,7 @@ class ArchiveRomRepository {
     'RA - Sega Genesis': 'genesis',
     'RA - Nintendo 64': 'n64',
     'RA - Nintendo DS': 'ds',
+    'RA - Nintendo DSi': 'ds',
     'RA - Arcade': 'arc',
     'RA - Nintendo Game Boy': 'gb',
     'RA - Nintendo Game Boy Color': 'gbc',
@@ -100,6 +102,27 @@ class ArchiveRomRepository {
       : file.item == mixedItem
       ? mixedDirectories[file.name.split('/').first]
       : null;
+
+  static Uri repositoryUri(String item, {String? directory}) => Uri(
+    scheme: 'https',
+    host: 'archive.org',
+    pathSegments: ['download', item, ?directory],
+  );
+
+  static String? mixedDirectory(String input) {
+    final uri = Uri.tryParse(input.trim());
+    if (uri == null ||
+        uri.host != 'archive.org' ||
+        uri.scheme != 'https' ||
+        uri.userInfo.isNotEmpty ||
+        uri.pathSegments.length != 3 ||
+        uri.pathSegments[0] != 'download' ||
+        uri.pathSegments[1] != mixedItem) {
+      return null;
+    }
+    final directory = uri.pathSegments[2];
+    return mixedDirectories.containsKey(directory) ? directory : null;
+  }
 
   static String? itemId(String input) {
     final uri = Uri.tryParse(input.trim());
@@ -200,11 +223,15 @@ class ArchiveRomRepository {
       if (folders.contains(p.basename(root).toLowerCase())) {
         matches.add(root);
       }
-      await for (final child in directory.list(followLinks: false)) {
-        if (folders.contains(p.basename(child.path).toLowerCase()) &&
-            await Directory(child.path).exists()) {
-          matches.add(child.path);
+      try {
+        await for (final child in directory.list(followLinks: false)) {
+          if (folders.contains(p.basename(child.path).toLowerCase()) &&
+              await Directory(child.path).exists()) {
+            matches.add(child.path);
+          }
         }
+      } on FileSystemException {
+        // A missing or unreadable storage root must not hide other destinations.
       }
     }
     return matches.toList()..sort();
@@ -218,7 +245,10 @@ class ArchiveRomRepository {
     String documentsRoot,
   ) async {
     final local = await destinations(system, [documentsRoot]);
-    if (local.isEmpty && await Directory(documentsRoot).exists()) {
+    final configured = await destinations(system, configuredRoots);
+    if (local.isEmpty &&
+        configured.isEmpty &&
+        await Directory(documentsRoot).exists()) {
       final folder =
           system.folders
               .where(
@@ -234,7 +264,7 @@ class ArchiveRomRepository {
         local.add(p.join(documentsRoot, folder));
       }
     }
-    return {...local, ...await destinations(system, configuredRoots)}.toList();
+    return {...local, ...configured}.toList();
   }
 
   /// Drop common dump suffixes while retaining edition and hack identifiers.
@@ -288,6 +318,7 @@ class ArchiveRomRepository {
     String destination, {
     required void Function(int) onProgress,
     required void Function(HttpClient?) onClient,
+    bool Function()? canceled,
   }) async {
     if (file.restricted) {
       throw StateError('Internet Archive item is restricted');
@@ -361,6 +392,7 @@ class ArchiveRomRepository {
         await part.delete();
         throw const FormatException('Internet Archive checksum mismatch');
       }
+      if (canceled?.call() == true) throw StateError('Download stopped');
       await _publish(part.path, target.path);
       return target.path;
     } finally {
@@ -396,7 +428,9 @@ class ArchiveRomRepository {
   }
 
   static Future<Directory> _staging(String destination) async {
-    final staging = Directory(p.join(destination, '.neostation-downloads'));
+    final staging = Directory(
+      p.join(destination, romDownloadStagingDirectoryName),
+    );
     if (!await staging.exists()) await staging.create();
     if (await FileSystemEntity.type(staging.path, followLinks: false) !=
         FileSystemEntityType.directory) {
@@ -519,6 +553,7 @@ class ArchiveRomRepository {
         target.path,
         onProgress: (received) => onProgress(received, playlistFile.size),
         onClient: onClient,
+        canceled: paused,
       );
     }
     final members = {for (final entry in catalogue) entry.name: entry};
@@ -567,11 +602,13 @@ class ArchiveRomRepository {
           subdirectory.path,
           onProgress: (received) => onProgress(completed + received, total),
           onClient: onClient,
+          canceled: paused,
         );
       }
       completed += disc.size;
       onProgress(completed, total);
     }
+    if (paused()) throw StateError('Download stopped');
     if (!resumeImport) await _publish(workspace.path, output.path);
     return p.join(output.path, playlistFile.filename);
   }

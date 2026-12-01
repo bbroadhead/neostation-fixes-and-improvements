@@ -815,7 +815,8 @@ class _SystemGamesListState extends State<SystemGamesList> {
           syncProvider: context.read<SyncManager>().active,
           isAllMode: SystemFolderNames.isAggregate(widget.system.folderName),
           onGameUpdated: _handleGameUpdated,
-          onGameDeleted: _handleGameDeleted,
+          onGameDeleted: (romname) =>
+              _handleGameDeleted(romname, romPath: game.romPath),
           onGameHidden: _handleGameHidden,
         ),
       );
@@ -2201,19 +2202,22 @@ class _SystemGamesListState extends State<SystemGamesList> {
 
   /// Called after a game is permanently deleted. Removes it from the list and
   /// selects the previous game (or the next one if at the start).
-  void _handleGameDeleted(String romname) {
+  void _handleGameDeleted(String romname, {String? romPath}) {
     _collectionsProvider.load();
     if (_games.isEmpty) return;
 
     _resetVideoState();
 
-    final deletedIndex = _games.indexWhere((g) => g.romname == romname);
+    final deletedIndex = _games.indexWhere(
+      (game) =>
+          romPath == null ? game.romname == romname : game.romPath == romPath,
+    );
     if (deletedIndex == -1) return;
 
     final previousIndex = deletedIndex > 0 ? deletedIndex - 1 : 0;
 
     setState(() {
-      _games.removeWhere((g) => g.romname == romname);
+      _games.removeAt(deletedIndex);
       _gameIndexMap = {for (int i = 0; i < _games.length; i++) _games[i]: i};
 
       if (_games.isEmpty) {

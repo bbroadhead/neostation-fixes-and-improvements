@@ -1,8 +1,11 @@
 import 'dart:convert';
-import 'dart:io';
+import 'dart:async';
+
+import 'package:flutter/foundation.dart';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_localization/flutter_localization.dart';
+import 'package:flutter_svg/flutter_svg.dart';
 import 'package:path/path.dart' as p;
 import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -18,25 +21,206 @@ import '../../repositories/config_repository.dart';
 import '../../repositories/game_repository.dart';
 import '../../repositories/retro_achievements_repository.dart';
 import '../../services/archive_rom_repository.dart';
+import '../../services/global_notification_service.dart';
+import '../../services/rom_download_manager.dart';
+import '../../services/rom_file_hash_index.dart';
 import '../../services/config_service.dart';
 import '../../services/retro_achievements_service.dart';
 import '../../services/gamepad/gamepad_navigation_manager.dart';
 import '../../services/screenscraper_service.dart';
 import '../../utils/gamepad_nav.dart';
 import '../../utils/ra_compatibility_labels.dart';
+import '../../widgets/confirm_action_dialog.dart';
+import '../../widgets/neo_glass.dart';
 
-Future<void> openRomDownloader(BuildContext context) => Navigator.of(context)
-    .push<void>(MaterialPageRoute(builder: (_) => const RomDownloaderScreen()));
+Future<void> openRomDownloader(BuildContext context, {bool queue = false}) =>
+    Navigator.of(context).push<void>(
+      MaterialPageRoute(builder: (_) => RomDownloaderScreen(showQueue: queue)),
+    );
 
 class RomDownloaderScreen extends StatefulWidget {
-  const RomDownloaderScreen({super.key});
+  const RomDownloaderScreen({super.key, this.showQueue = false});
+
+  final bool showQueue;
 
   @override
   State<RomDownloaderScreen> createState() => _RomDownloaderScreenState();
 }
 
-typedef _Source = ({String item, String system, bool enabled});
-typedef _Job = ({String item, String name, String system, String destination});
+typedef _Source = ({
+  String item,
+  String system,
+  String? directory,
+  bool enabled,
+});
+
+bool _includes(_Source source, ArchiveRomFile file) =>
+    file.item == source.item &&
+    (source.directory == null || file.name.startsWith('${source.directory}/'));
+
+Uri _sourceUri(_Source source) => ArchiveRomRepository.repositoryUri(
+  source.item,
+  directory: source.directory,
+);
+_Source _decodeSource(String value) {
+  final row = jsonDecode(value) as List;
+  return (
+    item: row[0] as String,
+    system: row[1] as String,
+    enabled: row[2] as bool,
+    directory: row.length < 4 ? null : row[3] as String?,
+  );
+}
+
+List<_Source> _defaultSources() => [
+  for (final entry in ArchiveRomRepository.sources.entries)
+    if (entry.key != ArchiveRomRepository.mixedItem)
+      (item: entry.key, system: entry.value, directory: null, enabled: true),
+  for (final entry in ArchiveRomRepository.mixedDirectories.entries)
+    (
+      item: ArchiveRomRepository.mixedItem,
+      system: entry.value,
+      directory: entry.key,
+      enabled: true,
+    ),
+];
+
+List<_Source> _readSources(SharedPreferences prefs) {
+  final stored = prefs.getStringList('romDownloader.v1.sources');
+  if (stored == null) return _defaultSources();
+  final result = <_Source>[];
+  for (final value in stored) {
+    try {
+      final source = _decodeSource(value);
+      if (source.item == ArchiveRomRepository.mixedItem &&
+          source.system.isEmpty) {
+        result.addAll(
+          _defaultSources()
+              .where((row) => row.item == source.item)
+              .map(
+                (row) => (
+                  item: row.item,
+                  system: row.system,
+                  directory: row.directory,
+                  enabled: source.enabled,
+                ),
+              ),
+        );
+      } else {
+        result.add(source);
+      }
+    } catch (_) {
+      // Keep the remaining valid repository settings.
+    }
+  }
+  return result.toSet().toList();
+}
+
+Future<List<String>> _folders(SystemModel model) async =>
+    ArchiveRomRepository.preferredDestinations(
+      model,
+      await ConfigRepository.getUserRomFolders(),
+      p.join(ConfigService.getRealHomePath(), 'Documents', 'Roms'),
+    );
+
+void _configureDownloads(
+  SqliteConfigProvider config,
+  SqliteDatabaseProvider database,
+  SharedPreferences prefs,
+  String imported,
+  String failed,
+) {
+  final parsed = <String, (String, List<ArchiveRomFile>)>{};
+  RomDownloadManager.instance.configure(
+    resolve: (id) async {
+      final source = _readSources(prefs)
+          .where(
+            (source) =>
+                source.item == id.item &&
+                source.system == id.system &&
+                (source.directory == null ||
+                    id.name.startsWith('${source.directory}/')),
+          )
+          .firstOrNull;
+      final model = config.availableSystems
+          .where((model) => model.folderName == id.system)
+          .firstOrNull;
+      if (source == null ||
+          model == null ||
+          !(await _folders(model)).contains(id.destination)) {
+        throw StateError(id.destination);
+      }
+      final key = 'romDownloader.v1.metadata.${id.item}';
+      final data =
+          prefs.getString(key) ??
+          await ArchiveRomRepository.fetchMetadata(id.item);
+      final prior = parsed[id.item];
+      final catalogue = prior?.$1 == data
+          ? prior!.$2
+          : await compute(_parseCatalogue, (id.item, data));
+      parsed[id.item] = (data, catalogue);
+      final file = catalogue.where((file) => file.name == id.name).firstOrNull;
+      if (file == null ||
+          file.restricted ||
+          ArchiveRomRepository.mappedSystem(file, source.system) != id.system ||
+          !ArchiveRomRepository.supports(file, model)) {
+        throw StateError(id.name);
+      }
+      return (file: file, system: model, catalogue: catalogue);
+    },
+    import: (plan, output) async {
+      final grouped = ArchiveRomRepository.playlist(plan.file);
+      final result = await config.importRomSelection(
+        plan.system,
+        grouped ? p.dirname(output) : output,
+        folder: grouped,
+        background: true,
+      );
+      if (result.added == 0 && result.existing == result.duplicates) {
+        throw StateError(result.failures.firstOrNull ?? output);
+      }
+      await database.loadGamesForSystem(plan.system.folderName);
+      if (result.added > 0) unawaited(_scrapeDownload(plan, output, database));
+    },
+    finished: (task) {
+      final success = task.state == RomDownloadState.completed;
+      GlobalNotificationService().show(
+        id: 'rom-download:${task.id.destination}:${task.id.name}',
+        title: success ? imported : failed,
+        message: p.posix.basename(task.id.name),
+        type: success
+            ? GlobalNotificationType.success
+            : GlobalNotificationType.error,
+      );
+    },
+  );
+}
+
+Future<void> _scrapeDownload(
+  RomDownloadPlan plan,
+  String output,
+  SqliteDatabaseProvider database,
+) async {
+  try {
+    if (plan.system.raId != null) {
+      await RetroAchievementsRepository.getRomRaHash(output);
+    }
+    await ScreenScraperService.scrapeSingleGame(
+      appSystemId: plan.system.id!,
+      romName: plan.file.filename,
+      systemFolder: plan.system.primaryFolderName,
+      romPath: output,
+    );
+    await database.loadGamesForSystem(plan.system.folderName);
+  } catch (error, stack) {
+    FlutterError.reportError(
+      FlutterErrorDetails(exception: error, stack: stack),
+    );
+  }
+}
+
+List<ArchiveRomFile> _parseCatalogue((String, String) item) =>
+    ArchiveRomRepository.parse(item.$1, item.$2);
 
 class _RomDownloaderScreenState extends State<RomDownloaderScreen> {
   static const _prefix = 'romDownloader.v1.';
@@ -48,10 +232,20 @@ class _RomDownloaderScreenState extends State<RomDownloaderScreen> {
   final _scroll = ScrollController();
   final _files = <String, List<ArchiveRomFile>>{};
   final _errors = <String, String>{};
+  final _fileCounts = <(String, String?), int>{};
+  int _catalogueVersion = 0;
+  int _cachedCatalogueVersion = -1;
+  List<_Source> _cachedSources = [];
+  List<ArchiveRomFile> _sortedFiles = [];
   final _statuses = <String, RaCompatibilityStatus>{};
   final _selected = <String>{};
   final _wishlist = <String>{};
-  final _queue = <_Job>[];
+  final _downloads = RomDownloadManager.instance;
+  late final SqliteDatabaseProvider _database;
+  Map<String, DatabaseGameModel> _hashes = {};
+  int _hashGeneration = 0;
+  late bool _showQueue;
+  final _downloadStates = <String, RomDownloadState>{};
   late final GamepadNavigation _navigation;
   SharedPreferences? _prefs;
   List<_Source> _sources = [];
@@ -61,30 +255,25 @@ class _RomDownloaderScreenState extends State<RomDownloaderScreen> {
   String? _system;
   String? _destination;
   String? _status;
-  HttpClient? _client;
   bool _busy = false;
   bool _manage = false;
   bool _reverse = false;
   int _filter = 0;
   int _focus = 0;
-  int _received = 0;
-  int _total = 0;
-  int _startedBytes = 0;
-  double _speed = 0;
-  DateTime? _lastProgress;
-  final _transferTime = Stopwatch();
-  bool _paused = false;
   bool _authorized = false;
   final _systemControl = GlobalKey();
   static const _toolbarHeight = 58.0;
   static const _cardHeight = 250.0;
   int _columns = 4;
-  int get _toolbarColumns => _manage ? 1 : 3;
+  int get _toolbarColumns => _manage || _showQueue ? 1 : 3;
   final _covers = <int, Future<Uri?>>{};
   Map<String, ({int id, String? icon})> _artwork = {};
   String _raKey = '';
   List<Widget> _rows = [];
   final _cards = <ArchiveRomFile>[];
+  final _rowGroups = <(int, int)>[];
+  int _groupStart = 0;
+  bool _confirmingRemoval = false;
   List<VoidCallback?> _actions = [];
 
   String _label(String key) => key.getString(context);
@@ -93,14 +282,22 @@ class _RomDownloaderScreenState extends State<RomDownloaderScreen> {
   @override
   void initState() {
     super.initState();
+    _showQueue = widget.showQueue;
+    _database = context.read<SqliteDatabaseProvider>();
+    _database.addListener(_refreshLibrary);
+    _downloads.addListener(_queueChanged);
     _navigation = GamepadNavigation(
+      canHandleInput: () =>
+          mounted && ModalRoute.of(context)?.isCurrent == true,
       onNavigateUp: () => _moveVertical(-1),
       onNavigateDown: () => _moveVertical(1),
       onNavigateLeft: () => _move(-1),
       onNavigateRight: () => _move(1),
       onFavorite: () {
         final index = _focus - _rows.length;
-        if (index >= 0 && index < _cards.length) _toggleWishlist(_cards[index]);
+        if (_prefs != null && index >= 0 && index < _cards.length) {
+          _toggleWishlist(_cards[index]);
+        }
       },
       onLeftTrigger: () => _move(-7),
       onRightTrigger: () => _move(7),
@@ -115,10 +312,8 @@ class _RomDownloaderScreenState extends State<RomDownloaderScreen> {
       onBack: () {
         if (_searchFocus.hasFocus || _urlFocus.hasFocus) {
           FocusManager.instance.primaryFocus?.unfocus();
-        } else if (!_busy && _manage) {
-          _switchView();
-        } else if (!_busy) {
-          Navigator.of(context).maybePop();
+        } else {
+          _back();
         }
       },
     );
@@ -130,13 +325,14 @@ class _RomDownloaderScreenState extends State<RomDownloaderScreen> {
         onActivate: _navigation.activate,
         onDeactivate: _navigation.deactivate,
       );
+      unawaited(_load());
     });
-    _load();
   }
 
   @override
   void dispose() {
-    _client?.close(force: true);
+    _downloads.removeListener(_queueChanged);
+    _database.removeListener(_refreshLibrary);
     GamepadNavigationManager.popLayer(_layer);
     _navigation.dispose();
     _scroll.dispose();
@@ -149,94 +345,108 @@ class _RomDownloaderScreenState extends State<RomDownloaderScreen> {
 
   Future<void> _load() async {
     final provider = context.read<SqliteConfigProvider>();
+    final imported = _label(AppLocale.romImported);
+    final failed = _label(AppLocale.rommDownloadFailed);
     _prefs = await SharedPreferences.getInstance();
+    if (!mounted) return;
+    _configureDownloads(provider, _database, _prefs!, imported, failed);
+    await _downloads.load();
     _raKey = await RetroAchievementsRepository.getRAApiKey() ?? '';
     if (!mounted) return;
-    final stored = _prefs!.getStringList('${_prefix}sources');
-    _sources = stored == null
-        ? ArchiveRomRepository.sources.entries
-              .map(
-                (entry) =>
-                    (item: entry.key, system: entry.value, enabled: true),
-              )
-              .toList()
-        : [
-            for (final row in stored.map(
-              (value) => (jsonDecode(value) as List),
-            ))
-              (
-                item: row[0] as String,
-                system: row[1] as String,
-                enabled: row[2] as bool,
-              ),
-          ];
+    _sources = _readSources(_prefs!);
     _wishlist.addAll(_prefs!.getStringList('${_prefix}wishlist') ?? []);
-    for (final row in (_prefs!.getStringList('${_prefix}queue') ?? []).map(
-      (value) => jsonDecode(value) as List,
-    )) {
-      _queue.add((
-        item: row[0] as String,
-        name: row[1] as String,
-        system: row[2] as String,
-        destination: row[3] as String,
-      ));
-    }
     _systems =
         provider.availableSystems
             .where((system) => system.extensions.isNotEmpty)
             .toList()
           ..sort((a, b) => a.realName.compareTo(b.realName));
-    for (final source in _sources) {
-      final cached = _prefs!.getString('${_prefix}metadata.${source.item}');
-      if (cached == null) continue;
-      try {
-        _files[source.item] = ArchiveRomRepository.parse(source.item, cached);
-      } on FormatException catch (error) {
-        _errors[source.item] = error.message;
-      }
+    await _chooseSystem(_categories.firstOrNull);
+  }
+
+  void _queueChanged() {
+    if (!mounted) return;
+    final updated = {
+      for (final task in _downloads.tasks)
+        if (task.id.system == _system)
+          (ArchiveRomFile(
+            item: task.id.item,
+            name: task.id.name,
+            size: 0,
+            restricted: false,
+          ).uri.toString()): task.state,
+    };
+    if (_showQueue || !mapEquals(updated, _downloadStates)) {
+      setState(
+        () => _downloadStates
+          ..clear()
+          ..addAll(updated),
+      );
     }
-    await _refreshLibrary();
-    if (mounted) await _chooseSystem(_categories.firstOrNull);
+  }
+
+  void _back() {
+    if (_manage || (_showQueue && !widget.showQueue)) {
+      setState(() {
+        _manage = false;
+        _showQueue = false;
+        _focus = 0;
+      });
+      if (_scroll.hasClients) _scroll.jumpTo(0);
+    } else {
+      Navigator.of(context).maybePop();
+    }
   }
 
   Future<void> _refreshLibrary() async {
-    final games = await GameRepository.getAllGames();
+    final revision = ++_hashGeneration;
+    final system = _system;
+    final games = system == null
+        ? const <DatabaseGameModel>[]
+        : await GameRepository.loadGamesForSystem(system);
+    if (!mounted || revision != _hashGeneration) return;
+    final relevant = games.where((game) => game.systemFolderName == system);
     _library
       ..clear()
-      ..addEntries(
-        games.map(
-          (game) => MapEntry(
-            '${game.systemFolderName}/${p.basename(game.romPath).toLowerCase()}',
-            game,
-          ),
-        ),
-      );
+      ..addEntries(relevant.map((game) => MapEntry(game.romPath, game)));
+    setState(() => _hashes = {});
+    final sizes = {
+      for (final source in _sources)
+        if (source.enabled && source.system == system)
+          for (final file in _files[source.item] ?? const <ArchiveRomFile>[])
+            if (_includes(source, file) &&
+                !ArchiveRomRepository.playlist(file) &&
+                (file.sha1Hash != null || file.md5Hash != null))
+              file.size,
+    };
+    if (sizes.isEmpty) return;
+    final index = <String, DatabaseGameModel>{};
+    for (final game in relevant) {
+      final hashes = await RomFileHashIndex.hashes(game.romPath, sizes);
+      if (!mounted || revision != _hashGeneration) return;
+      for (final hash in hashes) {
+        index[hash] = game;
+      }
+      if (hashes.isNotEmpty && index.length % 24 < hashes.length) {
+        setState(() => _hashes = Map.of(index));
+      }
+    }
+    setState(() => _hashes = index);
   }
-
-  Set<String> _sourceSystems(_Source source) => {
-    if (source.system.isNotEmpty) source.system,
-    if (source.item == ArchiveRomRepository.mixedItem && source.system.isEmpty)
-      ...ArchiveRomRepository.mixedDirectories.values,
-  };
 
   List<String> get _categories =>
       {
           for (final source in _sources)
-            if (source.enabled) ..._sourceSystems(source),
+            if (source.enabled) source.system,
         }.where((id) => _model(id) != null).toList()
         ..sort((a, b) => _model(a)!.realName.compareTo(_model(b)!.realName));
 
   SystemModel? _model(String? id) =>
       _systems.where((system) => system.folderName == id).firstOrNull;
 
-  Future<List<String>> _folders(SystemModel model) async =>
-      ArchiveRomRepository.preferredDestinations(
-        model,
-        await ConfigRepository.getUserRomFolders(),
-        p.join(ConfigService.getRealHomePath(), 'Documents', 'Roms'),
-      );
+  int _systemGeneration = 0;
 
   Future<void> _chooseSystem(String? system) async {
+    final revision = ++_systemGeneration;
     final model = _model(system);
     final destinations = model == null ? <String>[] : await _folders(model);
     final artwork = <String, ({int id, String? icon})>{};
@@ -251,14 +461,22 @@ class _RomDownloaderScreenState extends State<RomDownloaderScreen> {
       }
       ambiguous.forEach(artwork.remove);
     }
-    if (!mounted) return;
+    if (!mounted || revision != _systemGeneration) return;
     setState(() {
       _system = system;
+      _hashes = {};
       _artwork = artwork;
       _destinations = destinations;
       _destination = destinations.firstOrNull;
       _selected.clear();
     });
+    _queueChanged();
+    if (!_showQueue) {
+      await _refresh(
+        _sources.where((source) => source.enabled && source.system == system),
+        cached: true,
+      );
+    }
   }
 
   Future<void> _chooseMenu(
@@ -284,14 +502,33 @@ class _RomDownloaderScreenState extends State<RomDownloaderScreen> {
     await _chooseSystem(selected);
   }
 
-  Future<void> _refresh(Iterable<_Source> sources) async {
+  Future<void> _refresh(
+    Iterable<_Source> sources, {
+    bool cached = false,
+  }) async {
     if (_busy) return;
     setState(() => _busy = true);
     try {
-      for (final source in sources) {
+      for (final source in sources.toList()) {
+        if (cached && _files.containsKey(source.item)) continue;
         try {
-          final data = await ArchiveRomRepository.fetchMetadata(source.item);
-          _files[source.item] = ArchiveRomRepository.parse(source.item, data);
+          final key = '${_prefix}metadata.${source.item}';
+          final data =
+              (cached ? _prefs!.getString(key) : null) ??
+              await ArchiveRomRepository.fetchMetadata(source.item);
+          _files[source.item] = await compute(_parseCatalogue, (
+            source.item,
+            data,
+          ));
+          _catalogueVersion++;
+          final parsedFiles = _files[source.item]!;
+          _fileCounts[(source.item, null)] = parsedFiles.length;
+          for (final directory in ArchiveRomRepository.mixedDirectories.keys) {
+            if (source.item != ArchiveRomRepository.mixedItem) break;
+            _fileCounts[(source.item, directory)] = parsedFiles
+                .where((file) => file.name.startsWith('$directory/'))
+                .length;
+          }
           await _prefs!.setString('${_prefix}metadata.${source.item}', data);
           _errors.remove(source.item);
         } catch (error) {
@@ -301,26 +538,31 @@ class _RomDownloaderScreenState extends State<RomDownloaderScreen> {
         setState(() {});
       }
     } finally {
-      if (mounted) setState(() => _busy = false);
+      if (mounted) {
+        setState(() => _busy = false);
+        unawaited(_refreshLibrary());
+      }
     }
   }
 
   Future<void> _saveSources() async {
     await _prefs!.setStringList('${_prefix}sources', [
       for (final source in _sources)
-        jsonEncode([source.item, source.system, source.enabled]),
+        jsonEncode([
+          source.item,
+          source.system,
+          source.enabled,
+          source.directory,
+        ]),
     ]);
   }
 
-  Future<void> _saveQueue() async {
-    await _prefs!.setStringList('${_prefix}queue', [
-      for (final job in _queue)
-        jsonEncode([job.item, job.name, job.system, job.destination]),
-    ]);
+  DatabaseGameModel? _installed(ArchiveRomFile file) {
+    // The playlist's bytes alone cannot establish the identity of its discs.
+    if (ArchiveRomRepository.playlist(file)) return null;
+    return (file.sha1Hash == null ? null : _hashes['sha1:${file.sha1Hash}']) ??
+        (file.md5Hash == null ? null : _hashes['md5:${file.md5Hash}']);
   }
-
-  DatabaseGameModel? _installed(ArchiveRomFile file) =>
-      _library['$_system/${file.filename.toLowerCase()}'];
 
   Future<void> _verifyLibrary() async {
     if (_busy) return;
@@ -342,189 +584,113 @@ class _RomDownloaderScreenState extends State<RomDownloaderScreen> {
     }
   }
 
-  Future<void> _enqueue(List<ArchiveRomFile> files) async {
+  void _enqueue(List<ArchiveRomFile> files) {
     final system = _system;
     final destination = _destination;
     if (_busy || system == null || destination == null || !_authorized) return;
-    setState(() {
-      for (final file in files.where(
-        (file) => !file.restricted && _installed(file) == null,
-      )) {
-        final job = (
-          item: file.item,
-          name: file.name,
-          system: system,
-          destination: destination,
-        );
-        if (!_queue.contains(job)) _queue.add(job);
-      }
-      _selected.clear();
-    });
-    await _saveQueue();
-    if (mounted) await _runQueue();
+    _downloads.enqueue([
+      for (final file in files)
+        if (!file.restricted && _installed(file) == null)
+          (
+            (
+              item: file.item,
+              name: file.name,
+              system: system,
+              destination: destination,
+            ),
+            file.size,
+          ),
+    ]);
+    setState(_selected.clear);
   }
 
-  Future<void> _runQueue() async {
-    if (_busy || !_authorized || _queue.isEmpty) return;
-    final provider = context.read<SqliteConfigProvider>();
-    final database = context.read<SqliteDatabaseProvider>();
-    setState(() {
-      _busy = true;
-      _paused = false;
-    });
-    try {
-      while (_queue.isNotEmpty && mounted && !_paused) {
-        final job = _queue.first;
-        final model = _model(job.system);
-        final source = _sources
-            .where((source) => source.item == job.item)
-            .firstOrNull;
-        if (model == null ||
-            source?.enabled != true ||
-            !_sourceSystems(source!).contains(job.system) ||
-            !(await _folders(model)).contains(job.destination)) {
-          throw StateError(job.destination);
-        }
-        final file = _files[job.item]
-            ?.where((file) => file.name == job.name)
-            .firstOrNull;
-        if (file == null ||
-            file.restricted ||
-            ArchiveRomRepository.mappedSystem(file, source.system) !=
-                job.system ||
-            !ArchiveRomRepository.supports(file, model)) {
-          throw StateError(job.name);
-        }
-        if (!mounted || _paused) break;
-        setState(() {
-          _status = file.filename;
-          _received = 0;
-          _total = file.size;
-        });
-        await Directory(job.destination).create();
-        _transferTime
-          ..reset()
-          ..start();
-        _lastProgress = null;
-        _speed = 0;
-        void report(int received, int total) {
-          if (!mounted) return;
-          final now = DateTime.now();
-          final prior = _lastProgress;
-          if (prior == null) _startedBytes = received;
-          if (prior != null &&
-              received != total &&
-              now.difference(prior).inMilliseconds < 200) {
-            return;
-          }
-          _lastProgress = now;
-          setState(() {
-            _received = received;
-            _total = total;
-            _speed =
-                (received - _startedBytes) *
-                1000 /
-                (_transferTime.elapsedMilliseconds + 1);
-          });
-        }
+  String _downloadStatus(RomDownloadState state) => switch (state) {
+    RomDownloadState.queued => AppLocale.romDownloadQueue,
+    RomDownloadState.downloading => AppLocale.rommDownloading,
+    RomDownloadState.importing => AppLocale.rommDownloading,
+    RomDownloadState.paused => AppLocale.romDownloadPause,
+    RomDownloadState.completed => AppLocale.romImported,
+    RomDownloadState.failed => AppLocale.rommDownloadFailed,
+    RomDownloadState.canceled => AppLocale.rommDownloadCancelled,
+  };
 
-        void clientChanged(HttpClient? client) => _client = client;
-        final grouped = ArchiveRomRepository.playlist(file);
-        final output = grouped
-            ? await ArchiveRomRepository.downloadPlaylist(
-                file,
-                job.destination,
-                catalogue: _files[job.item]!,
-                system: model,
-                onProgress: report,
-                onClient: clientChanged,
-                paused: () => _paused,
-              )
-            : await ArchiveRomRepository.download(
-                file,
-                job.destination,
-                onProgress: (received) => report(received, file.size),
-                onClient: clientChanged,
-              );
-        final result = await provider.importRomSelection(
-          model,
-          grouped ? p.dirname(output) : output,
-          folder: grouped,
-        );
-        if (result.added == 0 && result.existing == result.duplicates) {
-          throw StateError(result.failures.firstOrNull ?? output);
-        }
-        _queue.removeAt(0);
-        await _saveQueue();
-        if (result.added > 0) {
-          if (model.raId != null) {
-            await RetroAchievementsRepository.getRomRaHash(output);
-          }
-          await ScreenScraperService.scrapeSingleGame(
-            appSystemId: model.id!,
-            romName: file.filename,
-            systemFolder: model.primaryFolderName,
-            romPath: output,
-          );
-        }
-        await database.refresh();
-        await _refreshLibrary();
-        if (model.raId != null) {
-          final compatibility =
-              await RetroAchievementsRepository.getRomCompatibility(output);
-          _statuses[output] = compatibility.status;
-        }
-        if (mounted) {
-          setState(
-            () =>
-                _status = '${_label(AppLocale.romImported)} · ${file.filename}',
-          );
-        }
-      }
-    } catch (error) {
-      if (!_paused) _status = error.toString();
-    } finally {
-      _transferTime.stop();
-      if (mounted) {
-        setState(() {
-          _busy = false;
-          _total = 0;
-        });
-      }
+  void _queueRows() {
+    if (_downloads.tasks.isEmpty) {
+      _row(_label(AppLocale.noGamesAvailable), null);
     }
-  }
-
-  Future<void> _cancelFirst() async {
-    if (_busy || _queue.isEmpty) return;
-    setState(() => _busy = true);
-    try {
-      final job = _queue.first;
-      final file = _files[job.item]
-          ?.where((file) => file.name == job.name)
-          .firstOrNull;
-      if (file != null) {
-        await ArchiveRomRepository.discardPartial(file, job.destination);
-      }
-      _queue.removeAt(0);
-      await _saveQueue();
-    } catch (error) {
-      _status = error.toString();
-    } finally {
-      if (mounted) setState(() => _busy = false);
+    if (_downloads.tasks.any(
+      (task) =>
+          task.state == RomDownloadState.paused ||
+          task.state == RomDownloadState.failed,
+    )) {
+      _row(
+        _label(AppLocale.romDownloadAuthorization),
+        () => setState(() => _authorized = !_authorized),
+        icon: _authorized ? Icons.check_box : Icons.check_box_outline_blank,
+      );
     }
-  }
-
-  String get _progressSummary {
-    String mib(num bytes) => (bytes / 1048576).toStringAsFixed(1);
-    final transferred = '${mib(_received)} / ${mib(_total)} MiB';
-    if (_speed <= 0 || _received >= _total) return transferred;
-    final eta = Duration(seconds: ((_total - _received) / _speed).ceil());
-    return '$transferred · ${mib(_speed)} MiB/s · ${eta.toString().split('.').first}';
+    _groupStart = _rows.length;
+    for (final task in _downloads.tasks) {
+      final start = _rows.length;
+      final status = _downloadStatus(task.state);
+      String mib(num bytes) => (bytes / 1048576).toStringAsFixed(1);
+      final percent = task.total == 0
+          ? ''
+          : '${(100 * task.received / task.total).floor()}% · ';
+      _row(
+        p.posix.basename(task.id.name),
+        null,
+        detail:
+            task.error ??
+            '${_label(status)} · $percent'
+                '${mib(task.received)} / ${mib(task.total)} MiB'
+                '${task.speed > 0 && task.pending ? ' · ${mib(task.speed)} MiB/s' : ''}',
+        icon: switch (task.state) {
+          RomDownloadState.completed => Icons.check_circle_outline,
+          RomDownloadState.failed => Icons.error_outline,
+          RomDownloadState.canceled => Icons.cancel_outlined,
+          RomDownloadState.paused => Icons.pause_circle_outline,
+          RomDownloadState.queued => Icons.schedule,
+          _ => Icons.downloading,
+        },
+        progress: task.pending && task.total > 0
+            ? (task.received / task.total).clamp(0, 1)
+            : null,
+      );
+      if (task.state == RomDownloadState.queued ||
+          task.state == RomDownloadState.downloading) {
+        _row(
+          _label(AppLocale.romDownloadPause),
+          () => _downloads.pause(task),
+          icon: Icons.pause,
+        );
+      }
+      if (task.state == RomDownloadState.paused ||
+          task.state == RomDownloadState.failed) {
+        _row(
+          _label(AppLocale.retry),
+          _authorized ? () => _downloads.retry(task) : null,
+          icon: Icons.refresh,
+        );
+      }
+      if (task.state != RomDownloadState.completed &&
+          task.state != RomDownloadState.canceled &&
+          task.state != RomDownloadState.importing) {
+        _row(
+          _label(AppLocale.cancel),
+          () => _downloads.cancel(task),
+          icon: Icons.cancel_outlined,
+        );
+      }
+      _rowGroups.add((start, _rows.length));
+    }
   }
 
   void _moveVertical(int direction) {
     final toolbar = _rows.length;
-    if (_focus < toolbar) {
+    if (direction < 0 && _focus > 0 && _focus < _toolbarColumns) {
+      _move(-_focus);
+    } else if (_focus < toolbar) {
       final next = _focus + direction * _toolbarColumns;
       _move(next >= toolbar ? toolbar - _focus : next - _focus);
     } else {
@@ -568,6 +734,8 @@ class _RomDownloaderScreenState extends State<RomDownloaderScreen> {
     VoidCallback? action, {
     String? detail,
     IconData? icon,
+    Widget? leading,
+    double? progress,
     Key? key,
   }) {
     final index = _rows.length;
@@ -598,7 +766,13 @@ class _RomDownloaderScreenState extends State<RomDownloaderScreen> {
                 overflow: TextOverflow.ellipsis,
                 style: TextStyle(color: foreground),
               ),
-        leading: icon == null ? null : Icon(icon),
+        leading: leading ?? (icon == null ? null : Icon(icon)),
+        trailing: progress == null
+            ? null
+            : SizedBox(
+                width: 84,
+                child: LinearProgressIndicator(value: progress),
+              ),
         enabled: action != null,
         selected: index == _focus,
         selectedTileColor: colors.primaryContainer,
@@ -617,6 +791,7 @@ class _RomDownloaderScreenState extends State<RomDownloaderScreen> {
   }
 
   void _input(TextEditingController controller, FocusNode node, String label) {
+    final index = _rows.length;
     _actions.add(node.requestFocus);
     _rows.add(
       Padding(
@@ -628,7 +803,7 @@ class _RomDownloaderScreenState extends State<RomDownloaderScreen> {
           style: TextStyle(color: Theme.of(context).colorScheme.onSurface),
           decoration: InputDecoration(
             labelText: label,
-            filled: _rows.length == _focus,
+            filled: index == _focus,
             fillColor: Theme.of(context).colorScheme.surfaceContainerHighest,
             labelStyle: TextStyle(
               color: Theme.of(context).colorScheme.onSurface,
@@ -640,100 +815,180 @@ class _RomDownloaderScreenState extends State<RomDownloaderScreen> {
     );
   }
 
+  Widget _systemIcon(SystemModel? system) {
+    const fallback = Icon(Icons.gamepad_outlined);
+    if (system == null || system.iconImage.isEmpty) return fallback;
+    final asset = 'assets${system.iconImage}';
+    return asset.toLowerCase().endsWith('.svg')
+        ? SvgPicture.asset(asset, width: 32, height: 32)
+        : Image.asset(
+            asset,
+            width: 32,
+            height: 32,
+            errorBuilder: (_, _, _) => fallback,
+          );
+  }
+
   void _sourceRows() {
     _input(_url, _urlFocus, _label(AppLocale.romRepositoryUrl));
-    final id = ArchiveRomRepository.itemId(_url.text);
+    final directory = ArchiveRomRepository.mixedDirectory(_url.text);
+    final id = directory == null
+        ? ArchiveRomRepository.itemId(_url.text)
+        : ArchiveRomRepository.mixedItem;
     _row(
       _label(AppLocale.romRepositoryAdd),
       _busy || id == null
           ? null
           : () {
-              if (_sources.any((source) => source.item == id)) return;
-              setState(
-                () => _sources.add((item: id, system: '', enabled: true)),
-              );
+              final added = id == ArchiveRomRepository.mixedItem
+                  ? _defaultSources().where(
+                      (source) =>
+                          source.item == id &&
+                          (directory == null || source.directory == directory),
+                    )
+                  : [
+                      (
+                        item: id,
+                        system: ArchiveRomRepository.sources[id] ?? '',
+                        directory: null,
+                        enabled: true,
+                      ),
+                    ];
+              setState(() {
+                for (final source in added) {
+                  if (!_sources.any(
+                    (current) =>
+                        current.item == source.item &&
+                        current.directory == source.directory,
+                  )) {
+                    _sources.add(source);
+                  }
+                }
+              });
               _url.clear();
               _urlFocus.unfocus();
               _saveSources();
+              if (_system == null) _chooseSystem(_categories.firstOrNull);
             },
       icon: Icons.add,
     );
-    for (final (index, source) in _sources.indexed) {
-      final mapping =
-          _model(source.system)?.realName ??
-          _label(AppLocale.romRepositoryUnmapped);
-      final count = _files[source.item]?.length;
-      _row(
-        source.item,
-        _busy || !source.enabled ? null : () => _refresh([source]),
-        detail:
-            _errors[source.item] ??
-            (count == null ? _label(AppLocale.refresh) : '$count'),
-        icon: Icons.refresh,
+    _groupStart = _rows.length;
+    final groups = <String, List<_Source>>{};
+    for (final source in _sources) {
+      groups.putIfAbsent(source.system, () => []).add(source);
+    }
+    final groupsByName = groups.entries.toList()
+      ..sort(
+        (a, b) => (_model(a.key)?.realName ?? a.key).compareTo(
+          _model(b.key)?.realName ?? b.key,
+        ),
       );
+    for (final entry in groupsByName) {
+      final start = _rows.length;
+      final system = _model(entry.key);
       _row(
-        mapping,
-        _busy || _systems.isEmpty
-            ? null
-            : () {
-                final next =
-                    (_systems.indexWhere(
-                          (system) => system.folderName == source.system,
-                        ) +
-                        1) %
-                    _systems.length;
-                setState(
-                  () => _sources[index] = (
-                    item: source.item,
-                    system: _systems[next].folderName,
-                    enabled: source.enabled,
-                  ),
-                );
-                _saveSources();
-                if (!_categories.contains(_system)) {
-                  _chooseSystem(_categories.firstOrNull);
-                }
-              },
-        icon: Icons.gamepad_outlined,
+        system?.realName ?? _label(AppLocale.romRepositoryUnmapped),
+        null,
+        leading: _systemIcon(system),
       );
-      _row(
-        _label(source.enabled ? AppLocale.enabled : AppLocale.disabled),
-        _busy
-            ? null
-            : () {
-                setState(
-                  () => _sources[index] = (
-                    item: source.item,
-                    system: source.system,
-                    enabled: !source.enabled,
-                  ),
-                );
-                _saveSources();
-                if (!_categories.contains(_system)) {
-                  _chooseSystem(_categories.firstOrNull);
-                }
-              },
-        icon: source.enabled ? Icons.toggle_on : Icons.toggle_off,
-      );
-      _row(
-        _label(AppLocale.romRepositoryRemove),
-        _busy
-            ? null
-            : () {
-                setState(() {
-                  _sources.removeAt(index);
-                  _files.remove(source.item);
-                  _errors.remove(source.item);
-                  _focus = 0;
-                });
-                _saveSources();
-                _prefs!.remove('${_prefix}metadata.${source.item}');
-                if (!_categories.contains(_system)) {
-                  _chooseSystem(_categories.firstOrNull);
-                }
-              },
+      for (final source in entry.value) {
+        final index = _sources.indexOf(source);
+        final mapping =
+            _model(source.system)?.realName ??
+            _label(AppLocale.romRepositoryUnmapped);
+        final count = _fileCounts[(source.item, source.directory)];
+        _row(
+          _sourceUri(source).toString(),
+          _busy || !source.enabled ? null : () => _refresh([source]),
+          detail:
+              _errors[source.item] ??
+              (count == null ? _label(AppLocale.refresh) : '$count'),
+          icon: Icons.refresh,
+        );
+        if (source.item != ArchiveRomRepository.mixedItem) {
+          _row(
+            mapping,
+            _busy || _systems.isEmpty
+                ? null
+                : () {
+                    final next =
+                        (_systems.indexWhere(
+                              (system) => system.folderName == source.system,
+                            ) +
+                            1) %
+                        _systems.length;
+                    setState(
+                      () => _sources[index] = (
+                        item: source.item,
+                        directory: source.directory,
+                        system: _systems[next].folderName,
+                        enabled: source.enabled,
+                      ),
+                    );
+                    _saveSources();
+                    if (!_categories.contains(_system)) {
+                      _chooseSystem(_categories.firstOrNull);
+                    }
+                  },
+            icon: Icons.gamepad_outlined,
+          );
+        }
+        _row(
+          _label(source.enabled ? AppLocale.enabled : AppLocale.disabled),
+          _busy
+              ? null
+              : () {
+                  setState(
+                    () => _sources[index] = (
+                      item: source.item,
+                      directory: source.directory,
+                      system: source.system,
+                      enabled: !source.enabled,
+                    ),
+                  );
+                  _saveSources();
+                  if (!_categories.contains(_system)) {
+                    _chooseSystem(_categories.firstOrNull);
+                  } else if (source.system == _system) {
+                    _refresh([source], cached: true);
+                  }
+                },
+          icon: source.enabled ? Icons.toggle_on : Icons.toggle_off,
+        );
+        _row(
+          _label(AppLocale.romRepositoryRemove),
+          _busy ? null : () => _removeSource(source),
+          icon: Icons.remove_circle_outline,
+        );
+      }
+      _rowGroups.add((start, _rows.length));
+    }
+  }
+
+  Future<void> _removeSource(_Source source) async {
+    if (_confirmingRemoval) return;
+    _confirmingRemoval = true;
+    try {
+      final confirmed = await ConfirmActionDialog.show(
+        context,
+        title: _label(AppLocale.romRepositoryRemove),
+        body: _sourceUri(source).toString(),
+        confirmLabel: _label(AppLocale.romRepositoryRemove),
         icon: Icons.remove_circle_outline,
       );
+      if (!mounted || !confirmed) return;
+      setState(() {
+        _sources.remove(source);
+        _focus = 0;
+      });
+      await _saveSources();
+      if (mounted && !_categories.contains(_system)) {
+        await _chooseSystem(_categories.firstOrNull);
+      } else if (mounted) {
+        await _refreshLibrary();
+      }
+    } finally {
+      _confirmingRemoval = false;
     }
   }
 
@@ -753,10 +1008,7 @@ class _RomDownloaderScreenState extends State<RomDownloaderScreen> {
       key: _systemControl,
     );
     final active = _sources
-        .where(
-          (source) =>
-              source.enabled && _sourceSystems(source).contains(_system),
-        )
+        .where((source) => source.enabled && source.system == _system)
         .toList();
     _row(
       _label(AppLocale.refresh),
@@ -809,21 +1061,8 @@ class _RomDownloaderScreenState extends State<RomDownloaderScreen> {
       icon: Icons.folder_outlined,
     );
 
-    final files =
-        [
-          if (model != null)
-            for (final source in active)
-              for (final file
-                  in _files[source.item] ?? const <ArchiveRomFile>[])
-                if (ArchiveRomRepository.mappedSystem(file, source.system) ==
-                        _system &&
-                    ArchiveRomRepository.supports(file, model))
-                  file,
-        ]..sort(
-          (a, b) =>
-              a.filename.toLowerCase().compareTo(b.filename.toLowerCase()) *
-              (_reverse ? -1 : 1),
-        );
+    final sorted = _catalogueFiles(active, model);
+    final files = _reverse ? sorted.reversed : sorted;
 
     _row(
       _label(AppLocale.romDownloadAuthorization),
@@ -839,26 +1078,13 @@ class _RomDownloaderScreenState extends State<RomDownloaderScreen> {
             ),
       icon: Icons.download,
     );
-    if (_queue.isNotEmpty) {
-      _row(
-        '${_label(AppLocale.romDownloadQueue)} (${_queue.length})',
-        !_busy && _authorized ? _runQueue : null,
-        detail:
-            '${p.posix.basename(_queue.first.name)} · ${_queue.first.destination}',
-        icon: Icons.play_arrow,
-      );
-      _row(
-        _label(AppLocale.cancel),
-        _busy ? null : _cancelFirst,
-        icon: Icons.cancel_outlined,
-      );
-    }
-    if (_busy && _total > 0) {
-      _row(_label(AppLocale.romDownloadPause), () {
-        _paused = true;
-        _client?.close(force: true);
-      }, icon: Icons.pause);
-    }
+    _row(_label(AppLocale.romDownloadQueue), () {
+      setState(() {
+        _showQueue = true;
+        _focus = 0;
+      });
+      if (_scroll.hasClients) _scroll.jumpTo(0);
+    }, icon: Icons.downloading);
 
     final query = _search.text.trim().toLowerCase();
     for (final file in files) {
@@ -885,6 +1111,38 @@ class _RomDownloaderScreenState extends State<RomDownloaderScreen> {
     }
   }
 
+  List<ArchiveRomFile> _catalogueFiles(
+    List<_Source> active,
+    SystemModel? model,
+  ) {
+    if (_cachedCatalogueVersion == _catalogueVersion &&
+        listEquals(_cachedSources, active)) {
+      return _sortedFiles;
+    }
+    _cachedCatalogueVersion = _catalogueVersion;
+    _cachedSources = active;
+    final unique = <String, ArchiveRomFile>{};
+    if (model != null) {
+      for (final source in active) {
+        for (final file in _files[source.item] ?? const <ArchiveRomFile>[]) {
+          if (!_includes(source, file) ||
+              !ArchiveRomRepository.supports(file, model)) {
+            continue;
+          }
+          final digest = file.sha1Hash ?? file.md5Hash ?? _key(file);
+          final previous = unique[digest];
+          if (previous == null || (previous.restricted && !file.restricted)) {
+            unique[digest] = file;
+          }
+        }
+      }
+    }
+    return _sortedFiles = unique.values.toList()
+      ..sort(
+        (a, b) => a.filename.toLowerCase().compareTo(b.filename.toLowerCase()),
+      );
+  }
+
   void _toggleSelection(ArchiveRomFile file) {
     if (_busy || file.restricted || _installed(file) != null) return;
     final id = _key(file);
@@ -907,6 +1165,7 @@ class _RomDownloaderScreenState extends State<RomDownloaderScreen> {
     final focused = _focus == _rows.length + index;
     final selected = _selected.contains(_key(file));
     final game = _installed(file);
+    final downloadState = _downloadStates[_key(file)];
     final status = game == null ? null : _statuses[game.romPath];
     final name = p.basenameWithoutExtension(file.filename);
     final artwork = _artwork[ArchiveRomRepository.artworkTitle(name)];
@@ -974,7 +1233,7 @@ class _RomDownloaderScreenState extends State<RomDownloaderScreen> {
                             ),
                     ),
                     Align(
-                      alignment: Alignment.topRight,
+                      alignment: Alignment.topLeft,
                       child: IconButton(
                         tooltip: _label(AppLocale.romDownloadWishlist),
                         color: foreground,
@@ -986,9 +1245,22 @@ class _RomDownloaderScreenState extends State<RomDownloaderScreen> {
                         onPressed: () => _toggleWishlist(file),
                       ),
                     ),
+                    if (game != null)
+                      Align(
+                        alignment: Alignment.topRight,
+                        child: Tooltip(
+                          message: _label(AppLocale.installed),
+                          child: CircleAvatar(
+                            radius: 13,
+                            backgroundColor: colors.primaryContainer,
+                            foregroundColor: colors.onPrimaryContainer,
+                            child: const Icon(Icons.check, size: 17),
+                          ),
+                        ),
+                      ),
                     if (selected)
                       Align(
-                        alignment: Alignment.topLeft,
+                        alignment: Alignment.bottomLeft,
                         child: Icon(Icons.check_circle, color: foreground),
                       ),
                   ],
@@ -1011,7 +1283,9 @@ class _RomDownloaderScreenState extends State<RomDownloaderScreen> {
                   if (file.restricted)
                     _label(AppLocale.romDownloadRestricted)
                   else if (game != null)
-                    _label(AppLocale.installed),
+                    _label(AppLocale.installed)
+                  else if (downloadState != null)
+                    _label(_downloadStatus(downloadState)),
                 ].join(' · '),
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
@@ -1033,50 +1307,99 @@ class _RomDownloaderScreenState extends State<RomDownloaderScreen> {
   @override
   Widget build(BuildContext context) {
     _rows = [];
+    _rowGroups.clear();
+    _groupStart = 0;
     _cards.clear();
     _actions = [];
+    _row(_label(AppLocale.back), _back, icon: Icons.arrow_back);
     if (_prefs != null) {
-      _row(
-        _label(_manage ? AppLocale.back : AppLocale.romRepositories),
-        _busy ? null : _switchView,
-        icon: Icons.settings_outlined,
-      );
-      if (_manage) {
+      if (_showQueue) {
+        _queueRows();
+      } else if (_manage) {
         _sourceRows();
       } else {
+        _row(
+          _label(AppLocale.romRepositories),
+          _switchView,
+          icon: Icons.settings_outlined,
+        );
         _browseRows();
       }
     }
     if (_rows.isNotEmpty) {
       _focus = _focus.clamp(0, _rows.length + _cards.length - 1);
     }
-    return PopScope(
-      canPop: !_busy,
-      child: Scaffold(
-        appBar: AppBar(title: Text(_label(AppLocale.romDownloader))),
-        body: Column(
-          children: [
-            if (_status != null)
-              Padding(
-                padding: const EdgeInsets.all(8),
-                child: Text(
-                  _status!,
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                ),
+    return Scaffold(
+      appBar: AppBar(
+        automaticallyImplyLeading: false,
+        title: Text(
+          _label(
+            _showQueue
+                ? AppLocale.romDownloadQueue
+                : _manage
+                ? AppLocale.romRepositories
+                : AppLocale.romDownloader,
+          ),
+        ),
+      ),
+      body: Column(
+        children: [
+          if (_status != null)
+            Padding(
+              padding: const EdgeInsets.all(8),
+              child: Text(
+                _status!,
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
               ),
-            if (_busy)
-              LinearProgressIndicator(
-                value: _total == 0 ? null : _received / _total,
-              ),
-            if (_busy && _total > 0) Text(_progressSummary),
-            Expanded(
-              child: LayoutBuilder(
-                builder: (context, constraints) {
-                  _columns = (constraints.maxWidth ~/ 200).clamp(2, 6);
-                  return CustomScrollView(
-                    controller: _scroll,
-                    slivers: [
+            ),
+          if (_busy || (_showQueue && _downloads.pendingCount > 0))
+            LinearProgressIndicator(
+              value: _showQueue ? _downloads.progress : null,
+            ),
+          Expanded(
+            child: LayoutBuilder(
+              builder: (context, constraints) {
+                _columns = (constraints.maxWidth ~/ 200).clamp(1, 6);
+                return CustomScrollView(
+                  controller: _scroll,
+                  slivers: [
+                    if (_manage || _showQueue)
+                      SliverPadding(
+                        padding: EdgeInsets.symmetric(
+                          horizontal: constraints.maxWidth > 960
+                              ? (constraints.maxWidth - 920) / 2
+                              : 14,
+                        ),
+                        sliver: SliverList(
+                          delegate: SliverChildBuilderDelegate((_, index) {
+                            if (index < _groupStart) {
+                              return SizedBox(
+                                height: _toolbarHeight,
+                                child: _rows[index],
+                              );
+                            }
+                            final (start, end) =
+                                _rowGroups[index - _groupStart];
+                            return NeoGlass(
+                              cornerRadius: 14,
+                              tint: Theme.of(context)
+                                  .colorScheme
+                                  .surfaceContainer,
+                              child: Column(
+                                children: [
+                                  for (var row = start; row < end; row++)
+                                    SizedBox(
+                                      height: _toolbarHeight,
+                                      child: _rows[row],
+                                    ),
+                                ],
+                              ),
+                            );
+                          }, childCount: _rowGroups.length + _groupStart),
+                        ),
+                      )
+                    else
                       SliverPadding(
                         padding: const EdgeInsets.symmetric(horizontal: 14),
                         sliver: SliverGrid(
@@ -1089,28 +1412,40 @@ class _RomDownloaderScreenState extends State<RomDownloaderScreen> {
                           delegate: SliverChildListDelegate(_rows),
                         ),
                       ),
-                      if (_cards.isNotEmpty)
-                        SliverPadding(
-                          padding: const EdgeInsets.fromLTRB(14, 8, 14, 14),
-                          sliver: SliverGrid.builder(
-                            gridDelegate:
-                                SliverGridDelegateWithFixedCrossAxisCount(
-                                  crossAxisCount: _columns,
-                                  mainAxisExtent: _cardHeight,
-                                  mainAxisSpacing: 10,
-                                  crossAxisSpacing: 10,
-                                ),
-                            itemCount: _cards.length,
-                            itemBuilder: (_, index) => _card(index),
+                    if (!_manage &&
+                        !_showQueue &&
+                        !_busy &&
+                        _prefs != null &&
+                        _cards.isEmpty)
+                      SliverToBoxAdapter(
+                        child: Center(
+                          child: Padding(
+                            padding: const EdgeInsets.all(24),
+                            child: Text(_label(AppLocale.noGamesAvailable)),
                           ),
                         ),
-                    ],
-                  );
-                },
-              ),
+                      ),
+                    if (_cards.isNotEmpty)
+                      SliverPadding(
+                        padding: const EdgeInsets.fromLTRB(14, 8, 14, 14),
+                        sliver: SliverGrid.builder(
+                          gridDelegate:
+                              SliverGridDelegateWithFixedCrossAxisCount(
+                                crossAxisCount: _columns,
+                                mainAxisExtent: _cardHeight,
+                                mainAxisSpacing: 10,
+                                crossAxisSpacing: 10,
+                              ),
+                          itemCount: _cards.length,
+                          itemBuilder: (_, index) => _card(index),
+                        ),
+                      ),
+                  ],
+                );
+              },
             ),
-          ],
-        ),
+          ),
+        ],
       ),
     );
   }

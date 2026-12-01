@@ -324,50 +324,66 @@ class GameSettingsManageTabState extends State<GameSettingsManageTab> {
   // ── Delete ──────────────────────────────────────────────────────────────
 
   Future<void> _confirmDeleteGame() async {
-    SfxService().playNavSound();
-    final confirmed = await showDialog<bool>(
-      context: context,
-      barrierDismissible: false,
-      builder: (ctx) => DeleteGameDialog(
-        gameName: widget.game.name,
-        romName: widget.game.romname,
-      ),
-    );
-    if (confirmed == true && mounted) {
-      _deleteGame();
-    }
-  }
-
-  Future<void> _deleteGame() async {
     if (_isDeleting) return;
-    setState(() => _isDeleting = true);
-
     final targetSystemId = widget.game.systemId ?? widget.system.id;
+    if (targetSystemId == null) return;
+    final path = widget.game.romPath;
+    if (path == null || path.isEmpty) return;
     final deletedRomname = widget.game.romname;
-    // Read before the await: the dialog can be gone by the time deletion ends.
     final rommProvider = context.read<RommProvider>();
-
+    final database = context.read<SqliteDatabaseProvider>();
+    final config = context.read<SqliteConfigProvider>();
+    setState(() => _isDeleting = true);
+    SfxService().playNavSound();
+    var deleted = false;
     try {
+      final files = await GameRepository.planRomDeletion(targetSystemId, path);
+      if (!mounted || ModalRoute.of(context)?.isCurrent != true) return;
+      final confirmed = await showDialog<bool>(
+        context: context,
+        barrierDismissible: false,
+        builder: (ctx) => DeleteGameDialog(
+          gameName: widget.game.name,
+          romName: files.join('\n'),
+        ),
+      );
+      if (confirmed != true || !mounted) return;
       await GameRepository.deleteGame(
         appSystemId: targetSystemId,
-        filename: deletedRomname,
         systemFolderName: _targetSystemFolder,
         romBaseName: deletedRomname,
-        romPath: widget.game.romPath,
+        romPath: path,
+        confirmedPaths: files,
         fileProvider: widget.fileProvider,
       );
-      // Unlink from RomM so the browse grid stops calling it downloaded.
+      deleted = true;
+      await database.loadGamesForSystem(_targetSystemFolder);
+      final system = await SystemRepository.getSystemByFolderName(
+        _targetSystemFolder,
+      );
+      if (system != null) await config.refreshSystem(system);
       await rommProvider.forgetLocalDownload(
         romname: deletedRomname,
         systemFolder: _targetSystemFolder,
       );
     } catch (e) {
       _log.e('Game deletion failed: $e');
+      if (mounted) {
+        AppNotification.showNotification(
+          context,
+          e.toString(),
+          type: NotificationType.error,
+        );
+      }
     } finally {
       if (mounted) setState(() => _isDeleting = false);
     }
-
-    if (mounted) {
+    if (mounted && deleted) {
+      AppNotification.showNotification(
+        context,
+        '${AppLocale.deleteGame.getString(context)} · ${widget.game.name}',
+        type: NotificationType.success,
+      );
       widget.onGameDeleted?.call(deletedRomname);
     }
   }

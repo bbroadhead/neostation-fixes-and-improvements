@@ -244,7 +244,7 @@ extension SqliteConfigScanning on SqliteConfigProvider {
     // if (_config.romFolders.isEmpty) return;
 
     // Protection against concurrent calls
-    if (_isScanning) {
+    if (_isScanning || _isSilentScanning) {
       SqliteConfigProvider._log.w(
         'Already scanning, ignoring duplicate call...',
       );
@@ -1417,11 +1417,16 @@ extension SqliteConfigScanning on SqliteConfigProvider {
     SystemModel system,
     String selection, {
     required bool folder,
+    bool background = false,
     bool Function()? isCancelled,
     void Function(RomImportStage)? onStage,
   }) async {
     if (_isScanning || _isSilentScanning) throw StateError('Scan in progress');
-    _setScanning(true);
+    if (background) {
+      _isSilentScanning = true;
+    } else {
+      _setScanning(true);
+    }
     try {
       final directory = folder ? Directory(selection) : File(selection).parent;
       final segments = directory.uri.pathSegments
@@ -1459,7 +1464,11 @@ extension SqliteConfigScanning on SqliteConfigProvider {
       return result;
     } finally {
       _scanCompleted = true;
-      _setScanning(false);
+      if (background) {
+        _isSilentScanning = false;
+      } else {
+        _setScanning(false);
+      }
     }
   }
 

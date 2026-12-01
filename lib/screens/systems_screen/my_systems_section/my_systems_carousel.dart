@@ -70,6 +70,7 @@ class MySystemsCarousel extends StatefulWidget {
     this.onBackPressed,
     this.onXPressed,
     this.onWestPressed,
+    this.onHeaderUp,
     this.bindYButton = true,
     this.navLayerId = kSystemsCarouselNavLayerId,
     this.cardOverrideBuilder,
@@ -116,6 +117,7 @@ class MySystemsCarousel extends StatefulWidget {
   /// The West face button (X on an Xbox pad, Y on a Nintendo-style one). The
   /// systems screen opens the library search with it.
   final VoidCallback? onWestPressed;
+  final bool Function()? onHeaderUp;
 
   /// Whether the gamepad's Y button fires [onYPressed].
   ///
@@ -320,6 +322,7 @@ class _MySystemsCarouselState extends State<MySystemsCarousel> {
   /// Configures hardware navigation layers for the carousel.
   void _initializeGamepad() {
     _gamepadNav = GamepadNavigation(
+      onNavigateUp: () => widget.onHeaderUp?.call(),
       onNavigateLeft: _navigatePrevious,
       onNavigateRight: _navigateNext,
       onSelectItem: _selectCurrentSystem,

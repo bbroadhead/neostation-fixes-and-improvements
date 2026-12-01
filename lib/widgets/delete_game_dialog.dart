@@ -26,16 +26,18 @@ class DeleteGameDialog extends StatefulWidget {
 class _DeleteGameDialogState extends State<DeleteGameDialog> {
   late final GamepadNavigation _gamepadNav;
 
+  void _complete(bool confirmed) {
+    if (mounted && ModalRoute.of(context)?.isCurrent == true) {
+      Navigator.of(context).pop(confirmed);
+    }
+  }
+
   @override
   void initState() {
     super.initState();
     _gamepadNav = GamepadNavigation(
-      onSelectItem: () {
-        if (mounted) Navigator.of(context).pop(true);
-      },
-      onBack: () {
-        if (mounted) Navigator.of(context).pop(false);
-      },
+      onSelectItem: () => _complete(true),
+      onBack: () => _complete(false),
     );
 
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -45,6 +47,7 @@ class _DeleteGameDialogState extends State<DeleteGameDialog> {
         'delete_game_dialog',
         onActivate: () => _gamepadNav.activate(),
         onDeactivate: () => _gamepadNav.deactivate(),
+        modal: true,
       );
     });
   }
@@ -62,6 +65,7 @@ class _DeleteGameDialogState extends State<DeleteGameDialog> {
     final errorColor = theme.colorScheme.error;
 
     return AlertDialog(
+      scrollable: true,
       backgroundColor: theme.cardColor,
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(12.r),

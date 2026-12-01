@@ -1352,6 +1352,12 @@ class GamepadNavigation {
         }
         handled = true;
       }
+    } else if (key == LogicalKeyboardKey.keyX && onXButton != null) {
+      if (isKeyDown) {
+        SfxService().playNavSound();
+        onXButton!.call();
+      }
+      handled = true;
     } else if (key == LogicalKeyboardKey.keyY) {
       if (isKeyDown) {
         SfxService().playNavSound();

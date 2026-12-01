@@ -1,3 +1,6 @@
+import 'rom_downloader_screen/rom_downloader_screen.dart';
+import '../services/rom_download_manager.dart';
+
 import 'package:neostation/providers/sqlite_database_provider.dart';
 import 'package:neostation/providers/retro_achievements_provider.dart';
 import 'package:flutter/material.dart';
@@ -73,6 +76,9 @@ abstract final class AppTabs {
 /// Facilitates tab switching and navigation lifecycle control from deep within
 /// the component tree without requiring direct context propagation.
 class AppNavigation {
+  static bool focusHomeHeader() =>
+      AppScreenState._currentInstance?._focusHomeHeader() ?? false;
+
   /// Switches directly to [index] (see [AppTabs]).
   static void goToTab(int index) {
     AppScreenState._selectTabStatic(index);
@@ -113,6 +119,62 @@ class AppScreenState extends State<AppScreen> with WidgetsBindingObserver {
 
   /// Input orchestration layer for gamepad and keyboard support.
   late GamepadNavigation _gamepadNav;
+  GamepadNavigation? _headerNav;
+  int? _headerFocus;
+
+  bool _focusHomeHeader() {
+    if (!mounted ||
+        _selectedTabIndex != AppTabs.systems ||
+        ModalRoute.of(context)?.isCurrent != true ||
+        _headerNav != null) {
+      return false;
+    }
+    final nav = GamepadNavigation(
+      onNavigateLeft: () => setState(() => _headerFocus = 0),
+      onNavigateRight: () => setState(() {
+        if (RomDownloadManager.instance.pendingCount > 0) _headerFocus = 1;
+      }),
+      onNavigateDown: _leaveHomeHeader,
+      onPreviousTab: _navigateToPreviousTab,
+      onNextTab: _navigateToNextTab,
+      onBack: _leaveHomeHeader,
+      onXButton: () => unawaited(_openSearchFromHeader()),
+      onWestButton: () => unawaited(_openSearchFromHeader()),
+      onSelectItem: () {
+        if (_headerFocus == 0) {
+          unawaited(_openSearchFromHeader());
+        } else if (RomDownloadManager.instance.pendingCount > 0) {
+          unawaited(openRomDownloader(context, queue: true));
+        }
+      },
+    );
+    _headerNav = nav;
+    setState(() => _headerFocus = 0);
+    nav.initialize();
+    GamepadNavigationManager.pushLayer(
+      'home_header',
+      onActivate: nav.activate,
+      onDeactivate: nav.deactivate,
+    );
+    return true;
+  }
+
+  void _leaveHomeHeader() {
+    final nav = _headerNav;
+    if (nav == null) return;
+    _headerNav = null;
+    GamepadNavigationManager.popLayer('home_header');
+    nav.dispose();
+    if (mounted) setState(() => _headerFocus = null);
+  }
+
+  void _homeDownloadsChanged() {
+    if (mounted &&
+        _headerFocus == 1 &&
+        RomDownloadManager.instance.pendingCount == 0) {
+      setState(() => _headerFocus = 0);
+    }
+  }
 
   /// Static reference to the currently active instance for global access.
   static AppScreenState? _currentInstance;
@@ -148,6 +210,7 @@ class AppScreenState extends State<AppScreen> with WidgetsBindingObserver {
   void initState() {
     super.initState();
     _currentInstance = this;
+    RomDownloadManager.instance.addListener(_homeDownloadsChanged);
     WidgetsBinding.instance.addObserver(this);
     GameSessionManager.addSessionEndListener(_onGameSessionEnded);
 
@@ -391,6 +454,11 @@ class AppScreenState extends State<AppScreen> with WidgetsBindingObserver {
     GameSessionManager.removeSessionEndListener(_onGameSessionEnded);
     WidgetsBinding.instance.removeObserver(this);
     _themeProvider?.removeListener(_onThemeChanged);
+    RomDownloadManager.instance.removeListener(_homeDownloadsChanged);
+    if (_headerNav case final nav?) {
+      GamepadNavigationManager.popLayer('home_header');
+      nav.dispose();
+    }
     GamepadNavigationManager.popLayer('app_screen');
     _gamepadNav.dispose();
     super.dispose();
@@ -534,10 +602,12 @@ class AppScreenState extends State<AppScreen> with WidgetsBindingObserver {
   }
 
   /// X button: on the Settings tab this deletes the focused item (used to remove
-  /// imported themes). No-op elsewhere.
+  /// imported themes). On Home it opens search.
   void _handleXButton() {
     if (_selectedTabIndex == AppTabs.settings) {
       NewSettingsScreen.deleteCurrent();
+    } else if (_selectedTabIndex == AppTabs.systems) {
+      unawaited(_openSearchFromHeader());
     }
   }
 
@@ -554,6 +624,7 @@ class AppScreenState extends State<AppScreen> with WidgetsBindingObserver {
 
   /// Handles tab selection lifecycle including state updates and UI side-effects.
   void _onTabSelected(int index) {
+    _leaveHomeHeader();
     setState(() {
       _selectedTabIndex = index;
       _selectedSystemIndex = 0;
@@ -689,6 +760,12 @@ class AppScreenState extends State<AppScreen> with WidgetsBindingObserver {
                       ? FixedHeader(
                           selectedTabIndex: _selectedTabIndex,
                           onTabSelected: _onTabSelected,
+                          homeActionFocus: _headerFocus,
+                          onDownloads: _selectedTabIndex == AppTabs.systems
+                              ? () => unawaited(
+                                  openRomDownloader(context, queue: true),
+                                )
+                              : null,
                           onSearch: _selectedTabIndex == AppTabs.systems
                               ? () => unawaited(_openSearchFromHeader())
                               : null,
@@ -717,10 +794,14 @@ class AppScreenState extends State<AppScreen> with WidgetsBindingObserver {
   }
 
   Future<void> _openSearchFromHeader() async {
-    if (_searchOpen) return;
+    if (_searchOpen ||
+        _selectedTabIndex != AppTabs.systems ||
+        ModalRoute.of(context)?.isCurrent != true) {
+      return;
+    }
     _searchOpen = true;
     try {
-      await openSearch(context);
+      await openSearch(context, focusInput: true);
     } finally {
       _searchOpen = false;
     }

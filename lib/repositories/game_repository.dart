@@ -10,6 +10,7 @@ import '../data/datasources/sqlite_service.dart';
 export '../data/datasources/sqlite_service.dart' show RuleLibraryRows;
 import '../providers/file_provider.dart';
 import '../services/saf_directory_service.dart';
+import '../services/rom_deletion_plan.dart';
 
 /// Repository for game data access operations.
 class GameRepository {
@@ -113,56 +114,91 @@ class GameRepository {
   static Future<bool> hasRomsUnderFolder(String folderPath) =>
       SqliteService.hasRomsUnderFolder(folderPath);
 
-  /// Permanently deletes a game, its database metadata, and all associated
-  /// scraped media files (screenshots, fanart, wheel, boxart, video) from disk.
+  static Future<List<String>> planRomDeletion(
+    String appSystemId,
+    String romPath,
+  ) async {
+    final games = await getAllGames();
+    final target = games
+        .where(
+          (game) => game.appSystemId == appSystemId && game.romPath == romPath,
+        )
+        .firstOrNull;
+    if (target == null) {
+      throw FileSystemException('ROM is not registered', romPath);
+    }
+    return RomDeletionPlan.create(
+      romPath,
+      games
+          .where((game) => !identical(game, target))
+          .map((game) => game.romPath),
+    );
+  }
+
+  /// Deletes the confirmed ROM files before removing their library record.
   static Future<void> deleteGame({
-    String? appSystemId,
-    required String filename,
+    required String appSystemId,
     required String systemFolderName,
     required String romBaseName,
-    String? romPath,
+    required String romPath,
+    required List<String> confirmedPaths,
     FileProvider? fileProvider,
   }) async {
     final log = LoggerService.instance;
-
-    if (appSystemId == null) {
-      log.e('deleteGame: appSystemId is null, cannot delete from DB');
-      return;
+    final games = await getAllGames();
+    final target = games
+        .where(
+          (game) => game.appSystemId == appSystemId && game.romPath == romPath,
+        )
+        .firstOrNull;
+    if (target == null) {
+      throw FileSystemException('ROM is not registered', romPath);
     }
-    await SqliteService.deleteGame(appSystemId, filename);
-
-    if (romPath != null) {
-      try {
-        if (romPath.startsWith('content://') &&
-            await SafDirectoryService.deleteFile(romPath)) {
-          log.i('deleteGame: Deleted ROM file via SAF: $romPath');
-        } else {
-          final romFile = File(romPath);
-          if (await romFile.exists()) {
-            await romFile.delete();
-            log.i('deleteGame: Deleted ROM file: $romPath');
-          } else {
-            log.w('deleteGame: ROM file not found: $romPath');
-          }
-        }
-      } catch (e) {
-        log.e('deleteGame: Failed to delete ROM file $romPath: $e');
+    final paths = await RomDeletionPlan.create(
+      romPath,
+      games
+          .where((game) => !identical(game, target))
+          .map((game) => game.romPath),
+    );
+    if (paths.length != confirmedPaths.length ||
+        !paths.toSet().containsAll(confirmedPaths)) {
+      throw FileSystemException(
+        'ROM files changed after confirmation',
+        romPath,
+      );
+    }
+    if (romPath.startsWith('content://')) {
+      if (!await SafDirectoryService.deleteFile(romPath)) {
+        throw FileSystemException('Unable to delete ROM through SAF', romPath);
       }
     } else {
-      log.w('deleteGame: romPath is null, skipping ROM file deletion');
+      await RomDeletionPlan.delete(paths);
     }
-
-    final deletedMedia = await deleteNeoStationScrapedMedia(
-      systemFolderName: systemFolderName,
-      filename: filename,
-      romBaseName: romBaseName,
-      fileProvider: fileProvider,
-    );
-
-    if (deletedMedia > 0) {
-      log.i(
-        'deleteGame: Deleted $deletedMedia scraped media files for $filename',
+    final filename = target.filename;
+    await SqliteService.deleteGame(appSystemId, filename, romPath: romPath);
+    if (games.any(
+      (game) =>
+          !identical(game, target) &&
+          game.appSystemId == appSystemId &&
+          game.romname.toLowerCase() == target.romname.toLowerCase(),
+    )) {
+      return;
+    }
+    try {
+      final deletedMedia = await deleteNeoStationScrapedMedia(
+        systemFolderName: systemFolderName,
+        filename: filename,
+        romBaseName: romBaseName,
+        fileProvider: fileProvider,
       );
+
+      if (deletedMedia > 0) {
+        log.i(
+          'deleteGame: Deleted $deletedMedia scraped media files for $filename',
+        );
+      }
+    } catch (error) {
+      log.w('deleteGame: Unable to clear scraped media: $error');
     }
   }
 

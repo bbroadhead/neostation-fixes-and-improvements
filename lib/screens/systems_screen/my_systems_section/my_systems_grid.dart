@@ -143,6 +143,8 @@ class MySystems extends StatelessWidget {
                         configProvider,
                       ),
                       onWestPressed: () => _openSearch(context),
+                      onXPressed: () => _openSearch(context),
+                      onHeaderUp: AppNavigation.focusHomeHeader,
                     ),
                   ),
                 ),
@@ -235,6 +237,8 @@ class MySystems extends StatelessWidget {
               onYPressed: () =>
                   _openSystemOptions(context, currentSystem, configProvider),
               onWestPressed: () => _openSearch(context),
+              onXPressed: () => _openSearch(context),
+              onHeaderUp: AppNavigation.focusHomeHeader,
               onEnterPressed: () {
                 final current = selectedIndex < allSystems.length
                     ? allSystems[selectedIndex]
@@ -308,10 +312,12 @@ class MySystems extends StatelessWidget {
   /// its secondary-display refresh: that would repaint the second screen for
   /// the Search card while the cursor sits on a different one.
   Future<void> _openSearch(BuildContext context, {String? systemFolder}) async {
-    if (MySystems.isNavigating) return;
+    if (MySystems.isNavigating || ModalRoute.of(context)?.isCurrent != true) {
+      return;
+    }
     MySystems.isNavigating = true;
     try {
-      await openSearch(context, systemFolder: systemFolder);
+      await openSearch(context, systemFolder: systemFolder, focusInput: true);
     } finally {
       MySystems.isNavigating = false;
     }
@@ -676,6 +682,7 @@ class SystemCardGridView extends StatefulWidget {
     this.onBackPressed,
     this.onXPressed,
     this.onWestPressed,
+    this.onHeaderUp,
     this.bindYButton = true,
     this.systems = const [],
     this.recentCardSize = RecentCardSizes.defaultSize,
@@ -729,6 +736,7 @@ class SystemCardGridView extends StatefulWidget {
   /// The West face button (X on an Xbox pad, Y on a Nintendo-style one). The
   /// systems screen opens the library search with it.
   final VoidCallback? onWestPressed;
+  final bool Function()? onHeaderUp;
 
   /// Whether the gamepad's Y button fires [onYPressed].
   ///

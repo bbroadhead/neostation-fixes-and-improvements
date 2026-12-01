@@ -3,6 +3,7 @@ import '../../models/system_model.dart';
 import '../../models/system_family.dart';
 import '../../models/rom_import_result.dart';
 import '../../models/emulator_model.dart';
+import '../../utils/rom_folder_path.dart';
 import '../../utils/switch_title_extractor.dart';
 import 'sqlite_service.dart';
 import 'sqlite_config_service.dart';
@@ -1840,6 +1841,10 @@ class SqliteDatabaseService {
     FileSystemEntity entity, {
     required bool ignoreHiddenFiles,
   }) {
+    if (entity.path.contains(romDownloadStagingDirectoryName) &&
+        path.split(entity.path).contains(romDownloadStagingDirectoryName)) {
+      return true;
+    }
     if (!ignoreHiddenFiles) return false;
 
     final name = path.basename(entity.path);

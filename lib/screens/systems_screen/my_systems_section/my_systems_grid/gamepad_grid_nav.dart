@@ -113,6 +113,7 @@ extension _GamepadGridNav on _SystemCardGridViewState {
 
     switch (direction) {
       case 'up':
+        if (curRow == 0 && widget.onHeaderUp?.call() == true) return;
         int targetRow = curRow;
         int idx = current;
         int safety = 0;
