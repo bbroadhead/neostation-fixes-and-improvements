@@ -5,7 +5,6 @@ import 'package:flutter/foundation.dart';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_localization/flutter_localization.dart';
-import 'package:flutter_svg/flutter_svg.dart';
 import 'package:path/path.dart' as p;
 import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -735,6 +734,7 @@ class _RomDownloaderScreenState extends State<RomDownloaderScreen> {
     String? detail,
     IconData? icon,
     Widget? leading,
+    bool heading = false,
     double? progress,
     Key? key,
   }) {
@@ -752,9 +752,10 @@ class _RomDownloaderScreenState extends State<RomDownloaderScreen> {
           maxLines: 1,
           overflow: TextOverflow.ellipsis,
           style: TextStyle(
-            color: action == null
+            color: action == null && !heading
                 ? foreground.withValues(alpha: 0.6)
                 : foreground,
+            fontWeight: heading ? FontWeight.w600 : null,
           ),
         ),
 
@@ -815,18 +816,25 @@ class _RomDownloaderScreenState extends State<RomDownloaderScreen> {
     );
   }
 
-  Widget _systemIcon(SystemModel? system) {
+  Widget _systemLogo(SystemModel? system) {
     const fallback = Icon(Icons.gamepad_outlined);
-    if (system == null || system.iconImage.isEmpty) return fallback;
-    final asset = 'assets${system.iconImage}';
-    return asset.toLowerCase().endsWith('.svg')
-        ? SvgPicture.asset(asset, width: 32, height: 32)
-        : Image.asset(
-            asset,
-            width: 32,
-            height: 32,
-            errorBuilder: (_, _, _) => fallback,
-          );
+    if (system == null) return fallback;
+    final id = system.primaryFolderName;
+    final parent = parentSystemId(id);
+    final color = Theme.of(context).colorScheme.onSurface;
+    Widget logo(String folder, ImageErrorWidgetBuilder onError) => Image.asset(
+      'assets/images/logos/$folder.webp',
+      width: 64,
+      height: 27,
+      fit: BoxFit.contain,
+      color: color,
+      errorBuilder: onError,
+    );
+    return logo(
+      id,
+      (_, _, _) =>
+          id == parent ? fallback : logo(parent, (_, _, _) => fallback),
+    );
   }
 
   void _sourceRows() {
@@ -889,7 +897,8 @@ class _RomDownloaderScreenState extends State<RomDownloaderScreen> {
       _row(
         system?.realName ?? _label(AppLocale.romRepositoryUnmapped),
         null,
-        leading: _systemIcon(system),
+        leading: _systemLogo(system),
+        heading: true,
       );
       for (final source in entry.value) {
         final index = _sources.indexOf(source);
