@@ -129,3 +129,11 @@ the shared track, save and save state. The final packaged Desktop Mode smoke
 and exact shortcut launch passed. Gaming Mode, physical touch, the Steam
 keyboard overlay and live end-to-end Archive transfers remain unverified.
 See [build history](BUILD_HISTORY.md) for deployment and checksum.
+
+Repositories now reuses Home's SystemCard widget for its system grid. A, Y,
+tap, and long-press open the selected system's repository controls. These
+include refresh, enable or disable, remapping where supported, and confirmed
+removal. Back restores the originating card and scroll position when the
+system still has sources. The repository URL field and Add action remain on
+the grid. See the 2158 entry in [build history](BUILD_HISTORY.md) for testing
+and deployment.

@@ -49,3 +49,7 @@ Elektor TV Games Computer has no bundled NeoStation system. Stored-file SHA-1
 and MD5 drive the ownership badge. Search uses the Home X action and focuses the
 name input. Game deletion previews physical paths, protects shared disc files
 and clears the matching library path after filesystem deletion.
+
+Build 2158 uses Home system cards in Repositories. Select a card to manage
+that system's sources. Back restores focus to the card. Build 2157 is archived.
+See [build history](BUILD_HISTORY.md) for the installed path and verification.

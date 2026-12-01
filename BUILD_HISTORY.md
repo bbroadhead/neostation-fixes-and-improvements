@@ -169,3 +169,19 @@ the system logos, repository toggle and removal, and preservation of the
 disposable ROM when its source was removed. The isolated and live SQLite
 integrity checks both reported 1,168 ROM rows. User profiles and private
 working-tree artifacts stayed outside the commits.
+
+## 2158 SteamOS repository system cards
+
+Build 2158 uses source commit `1248a4a61e68e39b2b9c0985430c971f4fd29ff9`
+on `feature/steamos-stable-2145-refinements`, Flutter 3.47.9 and
+`LIBRETRO_ARTWORK=true`. The installed AppImage is
+`~/Documents/neostation/neostation-linux-x86_64-0.16.1+2158-steamos-repository-system-cards.AppImage`.
+SHA-256 `502275cedc134ff8900b4e22850f0b325ad479f9d49da3d554767d96238aaf73`.
+Build 2157 and its checksum are archived. The existing Steam target resolves
+to 2158 through the compatibility link. Both checksums passed.
+
+Clean static analysis, 26 focused tests, release compilation, bundle
+extraction, and a 1280 × 800 Desktop Mode smoke test passed. A virtual
+controller verified A and Y, card focus restoration, toggle persistence,
+and confirmed removal with the disposable ROM retained. Live SQLite
+integrity passed with 1,168 ROM rows.
