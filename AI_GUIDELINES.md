@@ -7,7 +7,7 @@ You are the owner of your contribution. AI-generated code must be fully understo
 * **Never "blindly" copy-paste:** Ensure the code follows our Flutter architecture (`lib/services/`, `lib/providers/`, etc.).
 * **Security:** Ensure the AI hasn't introduced hardcoded keys, mock data, or insecure logic.
 
-## 2. Licensing and DCO
+## 2. Licensing
 Only humans can legally certify a contribution. 
 * AI agents **MUST NOT** sign commits. 
 * By submitting a PR, you certify that the AI-generated code is compatible with our **GPL-3.0** license and does not infringe on third-party intellectual property.
